@@ -1,0 +1,74 @@
+name: 작업 제안
+description: 새 기능, 시험 구현, 리팩터링, 문서 작업을 제안합니다
+title: "[작업]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        AI 도우미와 함께 진행하는 작업은 `docs/aidlc/intents/`에 이 Issue에 대응하는 기록 폴더를 만듭니다.
+        절차는 `docs/aidlc/README.md`를 참고합니다.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: 목적
+      description: 무엇을 왜 하려는지 적습니다.
+    validations:
+      required: true
+
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 조건
+      description: 확인할 수 있는 기준으로 적습니다. 예) 시뮬레이션에서 기준 모델과 출력이 비트 단위로 일치
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      multiple: true
+      options:
+        - FPGA (vivado_project)
+        - PS 펌웨어 (sw/firmware)
+        - PC 프로그램 (sw/host)
+        - 문서 (docs)
+        - 기타
+    validations:
+      required: true
+
+  - type: dropdown
+    id: profile
+    attributes:
+      label: AI-DLC 프로필
+      description: "`docs/aidlc/README.md`의 프로필 표를 참고합니다."
+      options:
+        - 미정
+        - feature (기능)
+        - poc (시험 구현)
+        - refactor (리팩터링)
+        - express (간단 변경)
+
+  - type: dropdown
+    id: roadmap
+    attributes:
+      label: 로드맵 단계
+      options:
+        - 해당 없음
+        - P0 환경·RF 기초
+        - P1–P2 서버·프론트, C·데스크톱 GUI
+        - P3 FPGA 기초
+        - P4 디지털 모뎀
+        - P5 FPGA 스트리밍
+        - P6 OFDM
+        - P7 앵커·측위
+        - P8 AI
+        - P9 통합
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 참고 자료
+      description: 관련 문서, 기반 소스, 링크

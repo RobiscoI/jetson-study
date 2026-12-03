@@ -1,0 +1,69 @@
+name: 버그 보고
+description: 잘못된 동작이나 오류를 보고합니다
+title: "[버그]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        수정 작업은 AI-DLC `bugfix` 프로필로 진행합니다. 절차는 `docs/aidlc/README.md`를 참고합니다.
+
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 현상
+      description: 무엇이 잘못되었는지 적습니다.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 절차
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대 동작
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 소스 버전
+      description: commit 해시 또는 브랜치
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      multiple: true
+      options:
+        - FPGA (vivado_project)
+        - PS 펌웨어 (sw/firmware)
+        - PC 프로그램 (sw/host)
+        - 문서 (docs)
+        - 기타
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 환경
+      description: 보드와 리비전, 도구 버전, 장비와 설정, PC 운영체제
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 로그·그림
+      description: 오류 메시지, 파형, 스펙트럼 캡처. 큰 파일은 보관 위치만 적습니다.
