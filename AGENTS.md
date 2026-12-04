@@ -59,7 +59,7 @@ PC(Windows, MATLAB)와 Jetson Nano 2GB로 무선 신호처리를 연습하는 �
 ## 젯슨 규칙
 
 - 젯슨에서 도는 Python 코드는 Python 3.6.9 문법과 젯슨에 설치된 패키지만 씁니다. 추가 패키지는 설계 결정으로 승인받은 것만 PC에서 받아 옮깁니다.
-- 젯슨에는 인터넷과 pip가 없습니다. 코드와 파일은 `scp`로 옮깁니다.
+- 젯슨에는 평소 인터넷이 없고(필요하면 AI 도우미가 요청하고 사용자가 유선 랜을 연결합니다. `docs/environment.md`), pip가 없습니다. 코드와 파일은 `scp`로 옮깁니다.
 - `sudo`가 필요한 명령은 AI 도우미가 실행하지 않습니다. 명령을 안내하고 사용자가 `ssh -t`로 직접 실행합니다.
 - 젯슨에서 `apt upgrade`, `apt full-upgrade`, 시스템 `pip install`을 하지 않습니다(부트로더와 시스템 Python을 건드릴 수 있음).
 - 측정하기 전에 `/jetson-preflight`로 연결, 시각, 메모리를 확인합니다.
