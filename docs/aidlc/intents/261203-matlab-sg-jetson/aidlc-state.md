@@ -95,11 +95,12 @@
 ## 현재 상태
 
 - **현재 단계**: `sg-app`과 `viewer-mod`의 3.4 구현 (진행 중)
-- **다음 단계**: `viewer-mod` 구현 질문 Q2 A의 고침(보조 작업이 구현과 단위 시험 중) → 젯슨에서 M1–M3 다시 재기와 성상도 통합 항목 다시 보기 → `sg-app` 2차 → 기록 검토(`result-reviewer`) → 3.4 승인 요청
+- **다음 단계**: `sg-app` 2차 → 기록 검토(`result-reviewer`) → 3.4 승인 요청. (`viewer-mod` 구현 질문 Q2 A의 고침, 젯슨 M1–M3 다시 재기, 통합 시험 다시는 12-05 08:57에 끝남. M1 통과)
 - **대기 중인 결정**:
   - 지원 샘플률에 5 MS/s를 넣을지는 답이 없어 지금 목록(0.25, 0.5, 1, 2 MS/s)을 유지한다
   - (정함) `sg-app` 구현 질문 Q1 A(.NET 소켓), `viewer-mod` 구현 질문 Q1 A(글만 바꿈), `viewer-mod` 구현 질문 Q2 A(그리는 방법만 고침, 2026-12-05 01:33)
-- **마지막 갱신**: 2026-12-05T01:35+09:00
+  - (승인 때 확인) `viewer-mod` 3차에서 찾은 것: 가로축 오른쪽 끝 눈금 잘림(고치기 전 판에도 있음), 측정값 묶음이 왼쪽 칸 스크롤 아래에 있는 배치, M2의 10 아래 두 조건(6개 모두 9.37, sps 1000 목표 조합 7.37회/s), 성상도 점 모양(3화소 네모, 겹치면 밝아짐). `construction/viewer-mod/measurements.md` "발견한 것" 9–12
+- **마지막 갱신**: 2026-12-05T08:58+09:00
 
 ## 이어서 할 일
 
@@ -116,12 +117,13 @@
      - 2차 시작(22:37 젯슨 연결): 사전 확인 통과, `viewer-mod` 젯슨 단위 시험 132개 통과(`run-019`). ICD 검토(22:40–22:57) 결과 ICD와 어긋남 없음, 문서 4곳을 고치고 팀 질문 10, 11을 더하고 `VirtualBoard`의 seq 초기화를 고침(MATLAB 152개 통과, `pc-run-app17`). 사용자 결정으로 통합 시험 전에 커밋·push.
      - `viewer-mod` 2차(23:0x–01:31, 보조 작업): 통합 시험 통과(`run-022`). M1(NFR-01) 불합격: 목표 조합 5.67회/s(`run-023`). M3 통과. USB 분리(23:44)로 중단된 조건은 툴박스 설치(다른 세션, 01:09 끝) 뒤 `run-029`로 다시 잼. 원인 조사(`run-024`–`027`): 성상도 점(pyqtgraph 0.10.0 `ScatterPlotItem`)과 히스토그램 두 번 그리기, 창이 화면보다 큼(결함 8). 젯슨은 USB 분리 뒤 RNDIS 코드 10으로 사용자가 재부팅(00:01).
      - 구현 질문 Q2 A(01:33): 성상도 점을 경로 하나로, 히스토그램 한 번만 그리기, 제목 1초에 한 번, 창 높이를 화면에 맞춤, 표시 결함 둘(상태 칸 셋째 줄, 2 MS/s 이상 RF 눈금). 보조 작업이 구현·단위 시험·젯슨 그림 확인 중(01:35부터). 그 뒤 젯슨에서 M1–M3 다시 재기와 FR-32·FR-02 (2) 다시 보기. 10회/s에 못 미치면 결과를 가지고 다시 묻는다.
+     - Q2 A 끝(12-05, 새 세션): 보조 작업이 01:35–02:27에 고침과 시험을 했으나 기록 전에 끊김. 주 세션이 08:35부터 결과를 기록에 옮기고, 커밋 `bee4d5e`(측정 전, push) 뒤 젯슨 단위 시험 141개 통과(`run-037`), M1–M3 다시(`run-038`): **M1 통과 14.13회/s**, M3 통과, M2의 6개 모두 9.37·sps 1000 목표 조합 7.37회/s(기록만). 통합 시험 다시(`run-039`) 9개 항목 모두 통과. `measurements.md` "3차".
      - 다음: `sg-app` 2차(FR-11, FR-12, FR-22, FR-24 (4), NFR-02, NFR-04, FR-06·FR-13의 SG 화면, A1–A3. A3은 1시간). NFR-02는 표시기 고침 뒤에 잰다. 그 뒤 기록 검토(`result-reviewer`), 3.4 승인 요청.
      - 승인 때 확인받을 것: `viewer-mod` 워터폴을 다시 켤 때·FFT 크기를 바꿀 때·[시작]을 다시 누를 때 비움, 접속 중·설정 중 [정지]의 실제 동작(문서만 고침). `sg-app` 수신 설정을 전송 중에만 보임, 가상 보드가 거부한 명령(EINVAL, ENOSYS)을 알림으로 남기지 않음, `design.md`의 개정, 송신 버퍼 0.25초 분량, 두 번째 접속을 대기열에 둠, 보드가 닫을 때 RST, `WriteTimeoutSeconds` 뺌, 설정 전·준비 상태의 반쯤 열린 연결을 알아채지 못함(고칠지). `viewer-mod` 2차의 가정 1–6(M1·M2는 QPSK 등, 기록의 "2차의 가정과 질문"), 성상도 점 모양(3화소 네모). 시험 도구(조작 스크립트)를 `tools/`에 넣을지.
   3. (이어짐) 팀 SDR 저장소: ICD에서 확인할 곳(`docs/interface.md`의 "팀에 확인할 것", 지금 1–11)을 팀에 묻는다. 팀 저장소의 Issue #4(열림)를 어떻게 할지 사용자가 정한다. SDR 로컬 `main`이 `origin/main`보다 13개 뒤다(사용자가 정리).
   4. (이어짐) 참조 구현(`wireless-dsp-learning-hub`의 `jetson/labs/sdrp/python/`): `board_sim.py`, `pc_client.py`가 받는 `seq`를 2^32에서 되돌리지 않는다. 고친다면 그 저장소에서 고치고 이 저장소로 다시 가져온다(`sw/shared/sdrp/README.md`의 해시도 고침).
 - 시험 도구: `viewer-core` 통합 시험의 조작 스크립트(`scenario.py`)와 진행 스크립트(`driver.py`)는 저장소 밖이고, 사본이 `output/run-013`·`run-015`·`run-016`과 `output/pc-run-010`·`pc-run-011`에만 있다(커밋하지 않음). `stream-skeleton`의 `link_*.py`는 세션 임시 폴더에 있었다. 다음 단위에서도 PC ↔ 젯슨 화면 시험을 하면 `tools/`에 넣을지 정한다.
-- 젯슨에 둔 것: `~/jetson-study/sw/`(코드. `sw/jetson/iq-viewer`와 `sw/shared/sdrp`는 커밋 `833cb14`와 해시 같음. 그 뒤 저장소에서 표시기 `README.md`의 시험 개수 주석만 고쳤고, 젯슨에는 옮기지 않음), `~/jetson-study/output/run-001`–`018`(결과, PC로 모두 가져옴), `~/jetson-study/vendor/`(pyqtgraph `.deb`와 풀어 놓은 폴더. ADR-06에 따라 계속 둔다). 표시기와 시험 프로그램은 실행 중이 아니다.
-- PC에 둔 것: `output/run-001`–`018`(젯슨에서 가져옴. 002는 없음), `output/pc-run-001`, `pc-run-005`–`014`, `pc-run-sg01`. 방화벽 규칙 "SDRP 5000 (Jetson USB)"(사용자가 추가).
+- 젯슨에 둔 것: `~/jetson-study/sw/`(코드. `sw/jetson/iq-viewer`와 `sw/shared/sdrp`는 커밋 `833cb14`와 해시 같음. 그 뒤 저장소에서 표시기 `README.md`의 시험 개수 주석만 고쳤고, 젯슨에는 옮기지 않음), `~/jetson-study/output/run-001`–`018`(결과, PC로 모두 가져옴), `~/jetson-study/vendor/`(pyqtgraph `.deb`와 풀어 놓은 폴더. ADR-06에 따라 계속 둔다). 표시기와 시험 프로그램은 실행 중이 아니다. (12-05 08:57) `~/jetson-study/sw/jetson/iq-viewer`, `sw/shared/sdrp`, `sw/shared/test-vectors`는 커밋 `bee4d5e`와 해시 같음. 결과 `output/run-019`–`039`도 젯슨에 있고 모두 PC로 가져왔다. 표시기와 측정 프로그램은 실행 중이 아니다.
+- PC에 둔 것: `output/run-001`–`018`(젯슨에서 가져옴. 002는 없음), `output/pc-run-001`, `pc-run-005`–`014`, `pc-run-sg01`. 방화벽 규칙 "SDRP 5000 (Jetson USB)"(사용자가 추가). (12-05) `output/run-019`–`039`, `pc-run-mod01`–`mod08`, `mod10`–`mod16`(`mod09`는 없음. `mod13`–`mod15`는 보조 작업의 Q2 점검, `mod13`에 3차 측정 스크립트도 둠, `mod16`은 3차 통합 시험).
 - 이 저장소에서 연 세션(2026-12-04 09:50부터)에서는 훅과 `result-reviewer`, `icd-checker` 에이전트를 쓸 수 있다.
 - git: 이 저장소는 AI 도우미가 `main`에 커밋하고 push한다(`docs/aidlc/rules.md`). 원격은 GitHub 공개 저장소 `RobiscoI/jetson-study`. 3.1–3.3 설계 초안과 3.4 코드·기록은 사용자 요청("진행 완료하면 git push해줘")으로 승인 전에 커밋해 올렸다. `sg-app`·`viewer-mod`의 설계는 승인 뒤 커밋했다(커밋 메시지 "sg-app과 viewer-mod의 설계(3.1–3.3) 승인, 3.4 시작").
