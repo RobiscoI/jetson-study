@@ -1,0 +1,8 @@
+# 젯슨(Linux)으로 옮기는 파일이 많아 줄바꿈을 LF로 고정한다.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.xlsx binary
+*.mat binary
+*.fig binary

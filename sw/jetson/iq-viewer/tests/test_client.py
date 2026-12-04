@@ -1,0 +1,618 @@
+"""수신 스레드(IcdClient) 시험. 시험 안의 모의 보드로 손실, 순서 오류, 형식 오류를 일부러 만든다.
+
+실행(저장소 최상위에서):  python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v
+Python 3.6과 numpy 1.13에서 동작해야 한다.
+"""
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from iqviewer import client as icd  # noqa: E402
+import sdrp  # noqa: E402
+
+PKT = 256
+CONFIG = dict(fc_hz=915000000, fs_hz=1000000, bw_hz=1000000, ch_mask=1,
+              gain_mode=0, gain_db=-3, pkt_samples=PKT)
+
+
+def ramp(first_sample, count, num_ch=1):
+    """내용으로 위치를 알 수 있는 샘플. (count, num_ch, 2) int16.
+
+    I = 샘플 번호 mod 30000, Q = -I. 둘째 채널은 I에 1을 더한다.
+    """
+    index = (first_sample + np.arange(count)) % 30000
+    out = np.empty((count, num_ch, 2), dtype=np.int16)
+    for ch in range(num_ch):
+        out[:, ch, 0] = index + ch
+        out[:, ch, 1] = -index
+    return out
+
+
+def data_payload(first_sample, count=PKT, num_ch=1):
+    return sdrp.pack_data(first_sample, num_ch, count, ramp(first_sample, count, num_ch).astype("<i2").tobytes())
+
+
+def wait_until(condition, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.01)
+    return condition()
+
+
+class Link(object):
+    """모의 보드 쪽의 연결 하나."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.conn.settimeout(5.0)
+        self.tx_seq = 0
+        self.received = []       # (type, seq, payload)
+
+    def send(self, msg_type, payload=b""):
+        self.conn.sendall(sdrp.pack_msg(msg_type, self.tx_seq, payload))
+        self.tx_seq += 1
+
+    def ack(self, cmd_type, status=sdrp.ST_OK):
+        self.send(sdrp.T_ACK, sdrp.pack_ack(cmd_type, status))
+
+    def data(self, first_sample, count=PKT, num_ch=1):
+        self.send(sdrp.T_DATA, data_payload(first_sample, count, num_ch))
+
+    def recv(self):
+        message = sdrp.recv_msg(self.conn, 64)
+        self.received.append(message)
+        return message
+
+    def handshake(self):
+        """CONFIG와 START를 받아 둘 다 성공으로 답한다. -> 받은 설정"""
+        msg_type, _seq, payload = self.recv()
+        assert msg_type == sdrp.T_CONFIG, msg_type
+        self.ack(sdrp.T_CONFIG)
+        msg_type, _seq, payload_start = self.recv()
+        assert msg_type == sdrp.T_START, msg_type
+        assert payload_start == sdrp.START.pack(0), payload_start
+        self.ack(sdrp.T_START)
+        return sdrp.unpack_config(payload)
+
+    def wait_stop(self):
+        msg_type, seq, payload = self.recv()
+        assert (msg_type, payload) == (sdrp.T_STOP, b""), (msg_type, payload)
+        return seq
+
+    def wait_closed(self, timeout=5.0):
+        """상대가 연결을 닫을 때까지 기다린다."""
+        self.conn.settimeout(timeout)
+        try:
+            while self.conn.recv(4096):
+                pass
+        except OSError:
+            pass
+
+
+class FakeBoard(object):
+    """접속을 차례로 받아 script(link, 접속 번호)를 실행하는 모의 보드."""
+
+    def __init__(self, script, port=0):
+        self.script = script
+        self.sessions = 0
+        self.links = []
+        self.failures = []       # script 안에서 난 예상하지 못한 오류(시험이 확인한다)
+        self.listener = socket.socket()
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind(("127.0.0.1", port))
+        self.listener.listen(1)
+        self.listener.settimeout(0.1)    # 리눅스에서는 close()가 accept()를 깨우지 않는다
+        self.closed = False
+        self.port = self.listener.getsockname()[1]
+        self.thread = threading.Thread(target=self._serve)
+        self.thread.daemon = True
+        self.thread.start()
+
+    def _serve(self):
+        while not self.closed:
+            try:
+                conn, _address = self.listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            self.sessions += 1
+            link = Link(conn)
+            self.links.append(link)
+            try:
+                self.script(link, self.sessions)
+            except (OSError, EOFError):
+                pass             # 클라이언트가 먼저 끊은 경우
+            except Exception as error:   # noqa: B902
+                self.failures.append(repr(error))
+            finally:
+                conn.close()
+
+    def close(self):
+        self.closed = True
+        self.listener.close()
+        self.thread.join(5.0)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class ClientTest(unittest.TestCase):
+    def setUp(self):
+        self.board = None
+        self.client = None
+
+    def tearDown(self):
+        if self.client is not None:
+            self.client.stop(timeout=10.0)
+        if self.board is not None:
+            self.board.close()
+            self.assertEqual(self.board.failures, [])
+
+    def start(self, script, config=None, **kwargs):
+        self.board = FakeBoard(script)
+        self.client = self.make_client(self.board.port, config, **kwargs)
+        self.client.start()
+        return self.client
+
+    def make_client(self, port, config=None, **kwargs):
+        client = icd.IcdClient("127.0.0.1", port, dict(CONFIG, **(config or {})), **kwargs)
+        client.RECONNECT_S = 0.1     # 시험을 빨리 끝내기 위해
+        client.STOP_TIMEOUT_S = 1.0
+        return client
+
+    def state(self):
+        return self.client.stats()["state"]
+
+    # ---- 정상 경로 ----------------------------------------------------------------
+
+    def test_normal_stream_and_stop(self):
+        blocks = 20
+        seen = {}
+
+        def script(link, _session):
+            seen["config"] = link.handshake()
+            for k in range(blocks):
+                link.data(k * PKT)
+            seen["stop_seq"] = link.wait_stop()
+            link.data(blocks * PKT)              # STOP 뒤에 도착하는 DATA
+            link.data((blocks + 1) * PKT)
+            link.ack(sdrp.T_STOP)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == blocks * PKT))
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.RECEIVING)
+        self.assertEqual((stats["lost_samples"], stats["order_errors"], stats["format_errors"]), (0, 0, 0))
+        self.assertEqual(stats["data_msgs"], blocks)
+        self.assertEqual(stats["bytes"], blocks * (32 + PKT * 4))
+        np.testing.assert_array_equal(client.latest(blocks * PKT), ramp(0, blocks * PKT)[:, 0, :])
+        np.testing.assert_array_equal(client.latest(100), ramp(blocks * PKT - 100, 100)[:, 0, :])
+
+        self.assertTrue(client.stop())
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.CLOSED)
+        self.assertEqual(stats["samples"], blocks * PKT)     # STOP 뒤의 DATA는 버렸다
+        self.assertEqual((stats["lost_samples"], stats["order_errors"], stats["link_errors"]), (0, 0, 0))
+        self.assertEqual(seen["config"], CONFIG)
+        self.assertEqual(seen["stop_seq"], 2)                # CONFIG 0, START 1, STOP 2
+        self.assertEqual([m[1] for m in self.board.links[0].received], [0, 1, 2])
+        self.assertEqual(self.board.sessions, 1)
+
+    def test_two_channels(self):
+        def script(link, _session):
+            link.handshake()
+            for k in range(4):
+                link.data(k * PKT, num_ch=2)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script, dict(ch_mask=3))
+        self.assertEqual(client.num_ch, 2)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 4 * PKT))
+        want = ramp(0, 4 * PKT, 2)
+        np.testing.assert_array_equal(client.latest(4 * PKT, 0), want[:, 0, :])
+        np.testing.assert_array_equal(client.latest(4 * PKT, 1), want[:, 1, :])
+        with self.assertRaises(ValueError):
+            client.latest(10, 2)
+
+    def test_messages_split_and_joined(self):
+        blocks = 12
+
+        def script(link, _session):
+            link.handshake()
+            stream = b"".join(sdrp.pack_msg(sdrp.T_DATA, link.tx_seq + k, data_payload(k * PKT))
+                              for k in range(blocks))
+            link.tx_seq += blocks
+            # 앞의 절반은 크기가 제각각인 조각으로, 나머지는 한 번에 보낸다.
+            cut = len(stream) // 2
+            position = 0
+            for size in (1, 3, 15, 16, 17, 33, 1000, 7, 2048):
+                link.conn.sendall(stream[position:position + size])
+                position += size
+                time.sleep(0.005)
+            link.conn.sendall(stream[position:cut])
+            time.sleep(0.02)
+            link.conn.sendall(stream[cut:])
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == blocks * PKT))
+        stats = client.stats()
+        self.assertEqual((stats["lost_samples"], stats["order_errors"], stats["format_errors"]), (0, 0, 0))
+        np.testing.assert_array_equal(client.latest(blocks * PKT), ramp(0, blocks * PKT)[:, 0, :])
+
+    def test_ring_buffer_wraps(self):
+        def script(link, _session):
+            link.handshake()
+            for k in range(10):
+                link.data(k * 300, count=300)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script, dict(pkt_samples=300), buffer_samples=1000)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 3000))
+        np.testing.assert_array_equal(client.latest(1000), ramp(2000, 1000)[:, 0, :])
+        np.testing.assert_array_equal(client.latest(5000), ramp(2000, 1000)[:, 0, :])   # 있는 만큼만
+        np.testing.assert_array_equal(client.latest(250), ramp(2750, 250)[:, 0, :])
+        self.assertEqual(client.latest(0).shape, (0, 2))
+
+    def test_block_larger_than_buffer(self):
+        def script(link, _session):
+            link.handshake()
+            link.data(0, count=500)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script, dict(pkt_samples=500), buffer_samples=200)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 500))
+        np.testing.assert_array_equal(client.latest(200), ramp(300, 200)[:, 0, :])
+
+    def test_board_finishes_by_itself(self):
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.ack(sdrp.T_STOP)        # n_blocks를 다 보낸 보드가 알리는 종료
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: self.state() == icd.STOPPED))
+        self.assertTrue(wait_until(lambda: not client.running()))
+        self.assertEqual(client.stats()["samples"], PKT)
+        self.assertEqual(self.board.sessions, 1)             # 다시 접속하지 않는다
+
+    # ---- 손실과 순서 --------------------------------------------------------------
+
+    def test_gap_in_first_sample_counts_as_loss(self):
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.data(PKT + 1000)                # 1000개를 건너뜀
+            link.data(2 * PKT + 1000)            # 그 뒤로는 이어짐
+            link.data(3 * PKT + 1000 + 7)        # 7개를 더 건너뜀
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 4 * PKT))
+        stats = client.stats()
+        self.assertEqual(stats["lost_samples"], 1007)
+        self.assertEqual(stats["order_errors"], 0)
+        self.assertEqual(stats["state"], icd.RECEIVING)      # 손실이 있어도 계속 받는다
+
+    def test_seq_jump_and_backward_first_sample(self):
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.tx_seq += 1                     # seq를 하나 건너뜀
+            link.data(PKT)
+            link.data(2 * PKT)                   # 그 뒤로는 받은 값 기준으로 이어짐
+            link.data(PKT)                       # first_sample이 뒤로 감
+            link.data(2 * PKT)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 5 * PKT))
+        stats = client.stats()
+        self.assertEqual(stats["order_errors"], 2)           # seq 건너뜀 1 + 뒤로 감 1
+        self.assertEqual(stats["lost_samples"], 0)
+
+    def test_seq_wraps_without_error(self):
+        def script(link, _session):
+            link.handshake()
+            link.tx_seq = 0xFFFFFFFE
+            link.data(0)                         # 건너뛰었으므로 순서 오류 1
+            link.data(PKT)                       # seq 0xFFFFFFFF
+            link.tx_seq = 0
+            link.data(2 * PKT)                   # seq 0: 돌아간 것은 오류가 아니다
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 3 * PKT))
+        self.assertEqual(client.stats()["order_errors"], 1)
+
+    # ---- 형식 오류 ----------------------------------------------------------------
+
+    def check_format_error(self, bad_bytes):
+        """수신 중에 잘못된 바이트를 받으면 형식 오류로 세고 다시 접속해 이어 받는다."""
+        def script(link, session):
+            link.handshake()
+            link.data(0)
+            if session == 1:
+                link.conn.sendall(bad_bytes)
+                link.wait_closed()
+                return
+            link.data(PKT)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 3 * PKT))
+        stats = client.stats()
+        self.assertEqual(stats["format_errors"], 1)
+        self.assertEqual(stats["connects"], 2)
+        self.assertEqual(stats["lost_samples"], 0)           # 다시 접속하면 기준을 새로 잡는다
+        self.assertEqual(stats["order_errors"], 0)
+        self.assertEqual(stats["state"], icd.RECEIVING)
+        self.assertEqual(self.board.links[1].received[0][1], 0)   # 새 접속의 seq는 0부터
+
+    def test_bad_magic(self):
+        self.check_format_error(b"SDR\x00" + sdrp.pack_msg(sdrp.T_DATA, 3, data_payload(PKT))[4:])
+
+    def test_bad_version(self):
+        message = bytearray(sdrp.pack_msg(sdrp.T_DATA, 3, data_payload(PKT)))
+        message[4] = 2
+        self.check_format_error(bytes(message))
+
+    def test_payload_len_over_limit(self):
+        self.check_format_error(sdrp.HEADER.pack(sdrp.MAGIC, 1, sdrp.T_DATA, 0, 3, 16 + PKT * 4 + 4))
+
+    def test_data_length_mismatch(self):
+        payload = sdrp.DATA_HEAD.pack(PKT, 1, sdrp.FMT_CI16, 10) + b"\0" * 36   # 10개라면서 9개
+        self.check_format_error(sdrp.pack_msg(sdrp.T_DATA, 3, payload))
+
+    def test_data_too_short(self):
+        self.check_format_error(sdrp.pack_msg(sdrp.T_DATA, 3, b"\0" * 8))
+
+    def test_wrong_channel_count(self):
+        self.check_format_error(sdrp.pack_msg(sdrp.T_DATA, 3, data_payload(PKT, PKT // 2, num_ch=2)))
+
+    def test_wrong_sample_format(self):
+        payload = sdrp.DATA_HEAD.pack(PKT, 1, 2, 4) + b"\0" * 16
+        self.check_format_error(sdrp.pack_msg(sdrp.T_DATA, 3, payload))
+
+    def test_unexpected_message_type(self):
+        self.check_format_error(sdrp.pack_msg(sdrp.T_CONFIG, 3, b""))
+
+    def test_unexpected_ack(self):
+        self.check_format_error(sdrp.pack_msg(sdrp.T_ACK, 3, sdrp.pack_ack(sdrp.T_STOP, sdrp.ST_EIO)))
+
+    # ---- 연결 ---------------------------------------------------------------------
+
+    def test_board_drops_connection(self):
+        def script(link, session):
+            link.handshake()
+            link.data(0)
+            if session == 1:
+                link.conn.sendall(sdrp.pack_msg(sdrp.T_DATA, 3, data_payload(PKT))[:100])   # 메시지 중간에 끊음
+                return
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 2 * PKT))
+        stats = client.stats()
+        self.assertTrue(client.running())
+        self.assertEqual((stats["link_errors"], stats["connects"], stats["format_errors"]), (1, 2, 0))
+        self.assertEqual(stats["lost_samples"], 0)
+
+    def test_no_board_then_board_appears(self):
+        port = free_port()
+        self.client = self.make_client(port)
+        self.client.start()
+        self.assertTrue(wait_until(lambda: self.client.stats()["link_errors"] >= 2, 10.0))
+        stats = self.client.stats()
+        self.assertEqual(stats["state"], icd.DISCONNECTED)
+        self.assertTrue(stats["detail"])
+        self.assertTrue(self.client.running())
+        self.assertEqual(stats["connects"], 0)
+
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        self.board = FakeBoard(script, port)
+        self.assertTrue(wait_until(lambda: self.client.stats()["samples"] == PKT, 10.0))
+        self.assertEqual(self.state(), icd.RECEIVING)
+
+    def test_stop_while_disconnected(self):
+        self.client = self.make_client(free_port())
+        self.client.start()
+        self.assertTrue(wait_until(lambda: self.client.stats()["link_errors"] >= 1, 10.0))
+        self.assertTrue(self.client.stop(timeout=5.0))
+        self.assertEqual(self.state(), icd.CLOSED)
+
+    def test_config_rejected(self):
+        def script(link, _session):
+            msg_type, _seq, _payload = link.recv()
+            assert msg_type == sdrp.T_CONFIG
+            link.ack(sdrp.T_CONFIG, sdrp.ST_EINVAL)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: self.state() == icd.REJECTED))
+        self.assertTrue(wait_until(lambda: not client.running()))
+        stats = client.stats()
+        self.assertIn("EINVAL", stats["detail"])
+        self.assertEqual(stats["connects"], 1)
+        time.sleep(0.4)
+        self.assertEqual(self.board.sessions, 1)             # 다시 시도하지 않는다
+        self.assertEqual(len(self.board.links[0].received), 1)   # START를 보내지 않았다
+        self.assertTrue(client.stop())
+        self.assertEqual(self.state(), icd.REJECTED)         # 끈 뒤에도 이유가 남는다
+
+    def test_start_rejected(self):
+        def script(link, _session):
+            link.recv()
+            link.ack(sdrp.T_CONFIG)
+            link.recv()
+            link.ack(sdrp.T_START, sdrp.ST_EIO)
+            link.wait_closed()
+
+        self.start(script)
+        self.assertTrue(wait_until(lambda: self.state() == icd.REJECTED))
+        self.assertIn("EIO", self.client.stats()["detail"])
+
+    def test_ack_for_other_command_is_format_error(self):
+        def script(link, session):
+            link.recv()
+            if session == 1:
+                link.ack(sdrp.T_START)           # CONFIG를 보냈는데 START의 ACK가 옴
+                link.wait_closed()
+                return
+            link.ack(sdrp.T_CONFIG)
+            link.recv()
+            link.ack(sdrp.T_START)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: self.state() == icd.RECEIVING))
+        self.assertEqual(client.stats()["format_errors"], 1)
+
+    def test_stop_without_ack_times_out(self):
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_stop()
+            link.wait_closed()                   # ACK(STOP)을 보내지 않는다
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        began = time.monotonic()
+        self.assertTrue(client.stop())
+        self.assertLess(time.monotonic() - began, 3.0)       # STOP_TIMEOUT_S(시험에서는 1초) 뒤에 닫는다
+        self.assertEqual(self.state(), icd.CLOSED)
+
+    def test_stop_during_fast_stream(self):
+        # DATA가 쉬지 않고 올 때도 STOP이 나가고 ACK(STOP)까지 읽는다.
+        def script(link, _session):
+            link.handshake()
+            link.conn.settimeout(0.0)
+            k = 0
+            while True:
+                try:
+                    message = sdrp.recv_msg(link.conn, 64)
+                    link.received.append(message)
+                    break
+                except (BlockingIOError, socket.timeout):
+                    pass
+                link.conn.settimeout(5.0)
+                link.data(k * PKT)
+                link.conn.settimeout(0.0)
+                k += 1
+            link.conn.settimeout(5.0)
+            link.ack(sdrp.T_STOP)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] >= 50 * PKT))
+        self.assertTrue(client.stop())
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.CLOSED)
+        self.assertEqual((stats["lost_samples"], stats["order_errors"], stats["format_errors"],
+                          stats["link_errors"]), (0, 0, 0, 0))
+        self.assertEqual(self.board.links[0].received[-1][0], sdrp.T_STOP)
+
+    def test_seq_not_starting_at_zero(self):
+        def script(link, _session):
+            link.tx_seq = 100                    # ICD: 접속할 때 0부터여야 한다
+            link.handshake()
+            link.data(0)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        self.assertEqual(client.stats()["order_errors"], 1)  # 첫 메시지에서 한 번만 센다
+
+    def test_stop_ignored_while_streaming(self):
+        # 보드가 STOP을 무시하고 DATA를 쉬지 않고 보내도 STOP_TIMEOUT_S 뒤에 닫는다.
+        def script(link, _session):
+            link.handshake()
+            k = 0
+            while True:
+                link.data(k * PKT)
+                k += 1
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] >= 20 * PKT))
+        began = time.monotonic()
+        self.assertTrue(client.stop(timeout=6.0))
+        self.assertLess(time.monotonic() - began, 3.0)       # STOP_TIMEOUT_S는 시험에서 1초
+        self.assertEqual(self.state(), icd.CLOSED)
+        self.assertEqual(client.stats()["link_errors"], 1)
+
+    def test_bad_ch_mask(self):
+        for ch_mask in (0, 4, 5, 6, 7):
+            with self.assertRaises(ValueError):
+                icd.IcdClient("127.0.0.1", 1, dict(CONFIG, ch_mask=ch_mask))
+
+    def test_config_out_of_icd_range(self):
+        for key, value in (("gain_db", 40000), ("gain_db", -40000), ("fs_hz", 1 << 32), ("fc_hz", -1),
+                           ("pkt_samples", 0), ("gain_mode", 256), ("fs_hz", 1.5e6)):
+            with self.assertRaises(ValueError):
+                icd.IcdClient("127.0.0.1", 1, dict(CONFIG, **{key: value}))
+        self.assertIsNone(icd.check_config(dict(CONFIG, gain_db=-32768, fc_hz=(1 << 64) - 1)))
+
+    def test_rate_meter(self):
+        meter = icd.RateMeter()
+        self.assertEqual(meter.update(dict(time=10.0, samples=0, bytes=0)), (0.0, 0.0))
+        self.assertEqual(meter.update(dict(time=12.0, samples=2000, bytes=8000)), (1000.0, 4000.0))
+        self.assertEqual(meter.update(dict(time=12.0, samples=2000, bytes=8000)), (0.0, 0.0))
+
+
+class ConfigBytesTest(unittest.TestCase):
+    def test_config_message_matches_icd_layout(self):
+        # 표시기가 보내는 CONFIG가 ICD의 필드 순서와 크기대로인지 바이트로 확인한다.
+        seen = {}
+
+        def script(link, _session):
+            link.conn.settimeout(5.0)
+            seen["raw"] = sdrp.recv_exact(link.conn, 40)
+            link.ack(sdrp.T_CONFIG, sdrp.ST_EINVAL)
+
+        board = FakeBoard(script)
+        client = icd.IcdClient("127.0.0.1", board.port, CONFIG)
+        client.start()
+        try:
+            self.assertTrue(wait_until(lambda: client.stats()["state"] == icd.REJECTED))
+        finally:
+            client.stop()
+            board.close()
+        want = struct.pack("<IBBHII", 0x50524453, 1, 0x10, 0, 0, 24) + struct.pack(
+            "<QIIBBhI", 915000000, 1000000, 1000000, 1, 0, -3, PKT)
+        self.assertEqual(seen["raw"], want)
+        self.assertEqual(board.failures, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

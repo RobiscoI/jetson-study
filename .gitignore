@@ -1,0 +1,34 @@
+# 실행 결과와 측정 기록 (요약만 문서에 적음)
+output/
+vendor/
+build/
+captures/
+*.cs16
+*.bin
+
+# 젯슨에 옮겨 설치하는 파일
+*.deb
+*.whl
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# MATLAB
+*.asv
+*.mex*
+slprj/
+codegen/
+
+# 개인 설정과 비밀
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# 운영체제
+Thumbs.db
+Desktop.ini
+.DS_Store

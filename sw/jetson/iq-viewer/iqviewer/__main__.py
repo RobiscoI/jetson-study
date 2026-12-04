@@ -1,0 +1,112 @@
+"""표시기 실행:  python3 -m iqviewer [옵션]
+
+수신 설정(중심 주파수, 샘플률 등)은 표시기가 정해 CONFIG로 보낸다.
+--no-gui를 주면 창 없이 받기만 하고 통계를 1초마다 출력한다.
+"""
+import argparse
+import json
+import sys
+import time
+
+from . import client as icd
+from . import report
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(prog="python3 -m iqviewer", description="SDR ICD v1.0 IQ 표시기")
+    p.add_argument("--host", default="192.168.55.100", help="보드(가상 보드)의 주소")
+    p.add_argument("--port", type=int, default=5000)
+    p.add_argument("--fc", type=int, default=915000000, help="중심 주파수(Hz)")
+    p.add_argument("--fs", type=int, default=1000000, help="샘플률(Hz)")
+    p.add_argument("--bw", type=int, default=1000000, help="RF 대역폭(Hz)")
+    p.add_argument("--ch-mask", type=int, default=1, choices=(1, 2, 3), help="1=RX1, 2=RX2, 3=둘 다")
+    p.add_argument("--show-ch", type=int, default=None, choices=(1, 2), help="그릴 채널(1=RX1, 2=RX2). 기본은 받는 첫 채널")
+    p.add_argument("--gain-mode", type=int, default=0, choices=(0, 1, 2))
+    p.add_argument("--gain-db", type=int, default=0)
+    p.add_argument("--pkt-samples", type=int, default=4096, help="DATA 하나의 채널당 샘플 수")
+    p.add_argument("--full-scale", type=float, default=32767.0, help="0 dBFS로 볼 int16 값")
+    p.add_argument("--nfft", type=int, default=4096)
+    p.add_argument("--navg", type=int, default=8)
+    p.add_argument("--no-gui", action="store_true", help="창 없이 받기만 한다(측정용)")
+    p.add_argument("--duration", type=float, default=0.0, help="이 시간(초) 뒤에 끝낸다. 0이면 끌 때까지")
+    p.add_argument("--screenshot", default="", help="창을 닫을 때 화면을 이 파일(PNG)로 저장한다")
+    args = p.parse_args(argv)
+    if args.pkt_samples < 1:
+        p.error("--pkt-samples는 1 이상이어야 합니다")
+    if args.full_scale <= 0:
+        p.error("--full-scale은 0보다 커야 합니다")
+    if args.nfft < 8 or args.nfft & (args.nfft - 1):
+        p.error("--nfft는 8 이상의 2의 거듭제곱이어야 합니다")
+    problem = icd.check_config(config_of(args))
+    if problem:
+        p.error(problem)
+    channels = [i + 1 for i in range(2) if args.ch_mask & (1 << i)]
+    if args.show_ch is None:
+        args.show_ch = channels[0]
+    if args.show_ch not in channels:
+        p.error("--show-ch {}는 --ch-mask {}에 없는 채널입니다".format(args.show_ch, args.ch_mask))
+    args.show_index = channels.index(args.show_ch)
+    args.channels = channels
+    return args
+
+
+def config_of(args):
+    return dict(fc_hz=args.fc, fs_hz=args.fs, bw_hz=args.bw, ch_mask=args.ch_mask,
+                gain_mode=args.gain_mode, gain_db=args.gain_db, pkt_samples=args.pkt_samples)
+
+
+def make_client(args):
+    return icd.IcdClient(args.host, args.port, config_of(args))
+
+
+def run_headless(args, client):
+    meter = icd.RateMeter()
+    meter.update(client.stats())
+    began = time.monotonic()
+    first_data = last_data = None        # 처음과 마지막으로 샘플 수가 늘어난 시각과 그때의 누적 값
+    try:
+        while True:
+            time.sleep(1.0)
+            stats = client.stats()
+            rate, byte_rate = meter.update(stats)
+            if stats["samples"] > 0:
+                if first_data is None:
+                    first_data = stats
+                last_data = stats
+            print(report.status_line(stats, rate, byte_rate))
+            sys.stdout.flush()
+            if args.duration > 0 and time.monotonic() - began >= args.duration:
+                break
+            if not client.running():
+                break
+    except KeyboardInterrupt:
+        pass
+    extra = {}
+    if first_data is not None and last_data["time"] > first_data["time"]:
+        # 첫 1초를 뺀 구간의 평균. 접속과 설정에 걸린 시간이 섞이지 않는다.
+        span = last_data["time"] - first_data["time"]
+        extra["avg_samples_per_s"] = round((last_data["samples"] - first_data["samples"]) / span, 1)
+        extra["avg_mb_per_s"] = round((last_data["bytes"] - first_data["bytes"]) / span / 1e6, 3)
+        extra["avg_span_s"] = round(span, 3)
+    return report.finish(report.summarize(args, client, time.monotonic() - began, extra), client)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    client = make_client(args)
+    client.start()
+    if args.no_gui:
+        summary = run_headless(args, client)
+    else:
+        from . import window   # PyQt5와 pyqtgraph는 창을 쓸 때만 불러온다
+        summary = window.run(args, client)
+    print("SUMMARY " + json.dumps(summary, ensure_ascii=False, sort_keys=True))
+    if summary["state"] == icd.REJECTED:
+        return 2
+    if summary["samples_per_ch"] == 0:
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

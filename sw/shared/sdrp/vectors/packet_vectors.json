@@ -1,0 +1,39 @@
+{
+  "about": "SDR ICD v1.0 패킷 시험 벡터. 값은 ICD의 필드 정의 표(오프셋, 크기, 리틀 엔디언)에서 손으로 계산했다. MATLAB(+sdrp)과 Python(sdrp.py)의 단위 시험이 함께 읽는다.",
+  "magic": 1347568723,
+  "headers": [
+    {"type": 16, "seq": 0, "payload_len": 24, "hex": "53445250011000000000000018000000"},
+    {"type": 17, "seq": 1, "payload_len": 4, "hex": "53445250011100000100000004000000"},
+    {"type": 18, "seq": 2, "payload_len": 0, "hex": "53445250011200000200000000000000"},
+    {"type": 32, "seq": 7, "payload_len": 8, "hex": "53445250012000000700000008000000"},
+    {"type": 48, "seq": 4294967295, "payload_len": 16400, "hex": "5344525001300000ffffffff10400000"}
+  ],
+  "bad_headers": [
+    {"why": "magic", "hex": "53445200011000000000000018000000"},
+    {"why": "version", "hex": "53445250021000000000000018000000"}
+  ],
+  "configs": [
+    {"fc_hz": 2400000000, "fs_hz": 48000, "bw_hz": 40000, "ch_mask": 3, "gain_mode": 1, "gain_db": 0, "pkt_samples": 2048,
+     "hex": "00180d8f0000000080bb0000409c00000301000000080000"},
+    {"fc_hz": 915000000, "fs_hz": 1000000, "bw_hz": 1000000, "ch_mask": 1, "gain_mode": 0, "gain_db": -3, "pkt_samples": 4096,
+     "hex": "c0ca89360000000040420f0040420f000100fdff00100000"},
+    {"fc_hz": 6000000000, "fs_hz": 2000000, "bw_hz": 56000000, "ch_mask": 2, "gain_mode": 2, "gain_db": 71, "pkt_samples": 262144,
+     "hex": "00bca0650100000080841e00007e56030202470000000400"}
+  ],
+  "starts": [
+    {"n_blocks": 0, "hex": "00000000"},
+    {"n_blocks": 4, "hex": "04000000"}
+  ],
+  "acks": [
+    {"cmd_type": 16, "status": -22, "hex": "10000000eaffffff"},
+    {"cmd_type": 18, "status": 0, "hex": "1200000000000000"},
+    {"cmd_type": 17, "status": -5, "hex": "11000000fbffffff"},
+    {"cmd_type": 127, "status": -38, "hex": "7f000000daffffff"}
+  ],
+  "data": [
+    {"first_sample": 0, "num_ch": 1, "n_samples": 2, "iq": [1000, 0, 0, -1000],
+     "hex": "00000000000000000100010002000000e8030000000018fc"},
+    {"first_sample": 4294967301, "num_ch": 2, "n_samples": 3, "iq": [1, -1, 2, -2, 3, -3, 4, -4, 32767, -32768, 0, 5],
+     "hex": "050000000100000002000100030000000100ffff0200feff0300fdff0400fcffff7f008000000500"}
+  ]
+}

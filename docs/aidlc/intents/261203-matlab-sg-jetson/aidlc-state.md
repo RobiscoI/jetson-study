@@ -3,13 +3,13 @@
 ## 작업 정보
 
 - **작업**: MATLAB R2026b에서 SG처럼 IQ를 연속 생성하고 화면으로 제어하며, 그 IQ를 젯슨으로 보내 스펙트럼·성상도·히스토그램 등을 표시한다
-- **Issue**: #4
+- **Issue**: 없음 (팀 SDR 저장소에 만든 Issue #4는 이 저장소로 옮기면서 연결을 끊음. 처리는 사용자가 정함)
 - **프로필**: feature
 - **문서 깊이**: 표준
 - **답변 방식**: 하나씩 묻기
 - **영역**: PC 프로그램(MATLAB), 젯슨 프로그램, 문서
-- **브랜치**: 구현 묶음마다 하나 (`inception/units.md` 참고, 사용자가 직접 생성). 첫 묶음은 `feature/iq-stream-skeleton`
-- **담당**: 미정
+- **브랜치**: `main` (개인 저장소 `jetson-study`. 묶음마다 브랜치를 만들지 않음)
+- **담당**: 해당 없음 (개인 저장소)
 - **시작일**: 2026-12-03
 
 ## 단계 진행
@@ -44,7 +44,7 @@
 - [x] 3.1 기능 설계
 - [x] 3.2 비기능 설계
 - [x] 3.3 구현 계획
-- [ ] 3.4 구현
+- [x] 3.4 구현
 
 #### sg-signals (B2)
 
@@ -94,22 +94,23 @@
 
 ## 현재 상태
 
-- **현재 단계**: `stream-skeleton`의 3.3 구현 계획까지 승인됨. 3.4 구현은 시작 전(보류)
-- **다음 단계**: `inception/decisions-questions.md` Q1의 답에 따라 정함
-- **대기 중인 결정**: IQ 스트림 형식을 팀 ICD v1.0과 어떻게 맞출지(`inception/decisions-questions.md` Q1). 답을 받기 전에는 코드를 작성하지 않는다
-- **마지막 갱신**: 2026-12-04T00:16+09:00
+- **현재 단계**: `sg-signals`의 3.1 기능 설계 (시작 전)
+- **다음 단계**: `sg-signals`의 3.2–3.3
+- **대기 중인 결정**: 없음. 지원 샘플률에 5 MS/s를 넣을지는 답이 없어 지금 목록(0.25, 0.5, 1, 2 MS/s)을 유지한다. 필요하면 나중에 정한다
+- **마지막 갱신**: 2026-12-04T09:30+09:00
 
 ## 이어서 할 일
 
 <!-- 다음 세션이 바로 이어갈 수 있도록 마지막으로 끝낸 단계, 다음 행동, 아직 완성하지 않은 산출물을 적습니다. -->
 
-- 마지막으로 끝낸 단계: `stream-skeleton`의 3.1–3.3 (승인됨, 2026-12-04). 코드는 아직 한 줄도 작성하지 않았다.
-- 발견한 것(2026-12-04): 이 PC의 `main`은 오래됐다. GitHub `main`은 기록이 새로 쓰여 이 PC의 `main`과 공통 조상이 없고(처음 커밋 4개의 내용은 같음), 그 뒤에 팀이 `docs/requirements.md`, `docs/ICD/SDR_ICD_v1.0.xlsx`, `docs/repository-layout.md`, 보드 참고 자료, `sw/tools/`를 올렸다. 지금까지의 설계는 이 문서들을 보지 못하고 했다.
-- 다음 행동: Q1의 답을 받는다.
-  - A(팀 ICD를 따름)이면 2.3을 `[R]`로 바꾸고 ADR-01–ADR-03, 요구사항의 관련 항목, `units.md`, `docs/interface.md`, `docs/architecture.md`, `construction/stream-skeleton/design.md`를 고쳐 다시 승인받는다.
-  - B(지금 설계 유지)이면 `docs/interface.md`와 `docs/architecture.md`에 팀 ICD와의 관계를 적고 "보드가 같은 형식으로 접속한다"는 내용을 미정으로 고친 뒤 3.4 구현을 시작한다.
-- 어느 쪽이든 반영할 것: 팀의 폴더 구성은 `sw/board/`, `sw/host/`, `sw/tools/`다(`docs/repository-layout.md`). `sw/jetson/`과 `sw/shared/`를 새로 만들면 그 문서와 `sw/README.md`를 함께 고친다. 팀 요구사항 SW-02(FFT 1024/2048, Hann, 10 Hz)와 표시기 설계값(FFT 4096)의 차이를 확인한다.
-- 구현할 때 반영할 것: 스펙트럼 피크 값은 한(Hann) 창의 칸 사이 손실(최대 약 1.4 dB) 때문에 ± 0.5 dB 기준을 넘을 수 있다. 톤의 크기는 피크 주변 칸의 전력을 합해 구한다.
-- 확인된 환경: PC에 Python 3.12.10과 numpy 2.5.2가 있다. `python3-pyqtgraph`의 `.deb` 파일을 받을 주소는 아직 확인하지 못했다.
-- git: 사용자가 직접 올린다. 작업 브랜치는 이 PC의 `main`이 아니라 `origin/main`에서 만든다. AI-DLC 설정이 고친 `.gitignore`, `README.md`, `docs/README.md`는 옛 `main` 기준이라 브랜치를 바꾸기 전에 `git stash`로 치워 두고, 설정을 PR로 올릴 때 새 `main` 기준으로 다시 고친다. `AGENTS.md`의 폴더 표(`sw/firmware/`)도 팀 구성(`sw/board/`)에 맞춰야 한다.
-- 아직 완성하지 않은 산출물: `stream-skeleton`의 코드와 `measurements.md`
+- 마지막으로 끝낸 것: `stream-skeleton`의 3.4 구현 승인(2026-12-04). 결과는 `construction/stream-skeleton/measurements.md`.
+- 다음 행동:
+  1. git: 첫 커밋(`7985ef5`) 이후의 변경을 커밋하고 개인 GitHub에 공개 저장소로 올린다(사용자 결정, 2026-12-04). SDR 폴더에서 연 세션에서는 사용자가 명령을 실행한다. 이 폴더에서 연 세션이면 규칙대로 AI 도우미가 커밋한다.
+  2. 팀 SDR 저장소: ICD에서 확인할 곳(`docs/interface.md`의 "팀에 확인할 것")을 팀에 묻는다. 코드는 ICD의 답이 나온 뒤 `/port-to-sdr`로 옮길지 정한다. 팀 저장소의 Issue #4(이 작업을 처음 SDR에서 시작할 때 만든 것)를 어떻게 할지 사용자가 정한다.
+  3. 참조 구현(`wireless-dsp-learning-hub`의 `jetson/labs/sdrp/python/`): `board_sim.py`, `pc_client.py`가 받는 `seq`를 2^32에서 되돌리지 않는다. 고친다면 그 저장소에서 고치고 이 저장소로 다시 가져온다(`sw/shared/sdrp/README.md`의 해시도 고침).
+  4. `sg-signals`의 3.1 기능 설계를 시작한다(`inception/units.md`의 범위). 시작하기 전에 `/jetson-preflight`로 젯슨 상태를 확인한다.
+- 시험 도구: 세션 임시 폴더의 `link_common.py`, `link_m1.py`, `link_m2.py`, `link_integ.py`(저장소 밖이라 없어질 수 있다. 다음 단위에서 PC ↔ 젯슨 시험을 자주 하게 되면 `tools/`에 넣을지 정한다).
+- 젯슨에 둔 것: `~/jetson-study/sw/`(코드, PC와 해시 같음), `~/jetson-study/output/run-001`–`008`(결과, PC로 모두 가져옴), `~/jetson-study/vendor/`(pyqtgraph `.deb`와 풀어 놓은 폴더. ADR-06에 따라 계속 둔다).
+- PC에 둔 것: `output/run-001`–`008`(젯슨에서 가져옴. 002는 없음), `output/pc-run-001`, `pc-run-005`–`008`. 방화벽 규칙 "SDRP 5000 (Jetson USB)"(사용자가 추가).
+- 이번 세션에서 쓰지 못한 것: `result-reviewer` 에이전트와 훅(SDR 폴더에서 연 세션이라 적용되지 않음).
+- git: 이 저장소는 AI 도우미가 `main`에 커밋하고 push한다(`docs/aidlc/rules.md`). 단, SDR 폴더에서 연 세션에서는 git 차단 규칙 때문에 커밋할 수 없어 사용자에게 명령을 안내한다. 2026-12-04 09:30 현재 첫 커밋(`7985ef5`) 이후의 변경은 모두 커밋되지 않았고, 원격 저장소도 아직 없다.
