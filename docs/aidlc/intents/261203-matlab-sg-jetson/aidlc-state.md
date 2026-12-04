@@ -51,7 +51,7 @@
 - [x] 3.1 기능 설계
 - [x] 3.2 비기능 설계
 - [x] 3.3 구현 계획
-- [-] 3.4 구현
+- [?] 3.4 구현
 
 #### sg-app (B2)
 
@@ -65,7 +65,7 @@
 - [x] 3.1 기능 설계
 - [x] 3.2 비기능 설계
 - [x] 3.3 구현 계획
-- [-] 3.4 구현
+- [?] 3.4 구현
 
 #### viewer-mod (B3)
 
@@ -94,23 +94,28 @@
 
 ## 현재 상태
 
-- **현재 단계**: `sg-signals`와 `viewer-core`의 3.4 구현 (진행 중, 함께 진행)
-- **다음 단계**: 두 단위의 3.4 승인 요청. 그다음 `sg-app`(B2)과 `viewer-mod`(B3)의 3.1
-- **대기 중인 결정**: 없음. 지원 샘플률에 5 MS/s를 넣을지는 답이 없어 지금 목록(0.25, 0.5, 1, 2 MS/s)을 유지한다
-- **마지막 갱신**: 2026-12-04T10:31+09:00
+- **현재 단계**: `sg-signals`와 `viewer-core`의 3.4 구현 (승인 대기)
+- **다음 단계**: 두 단위의 3.4 승인. 그다음 `sg-app`(B2)과 `viewer-mod`(B3)의 3.1
+- **대기 중인 결정**:
+  - 3.4 승인 때 확인할 것(`construction/viewer-core/measurements.md`의 "남은 일"): FR-24 (3)의 판정 해석(지금 보류), 수신 중 [시작]을 만들지 않은 것, 그래프를 다시 켜는 시간이 설계 3.2의 목표(100 ms)를 넘은 것(FR-38의 1초는 통과), FR-33 "종 모양"의 기준과 FR-34 Q 지연의 계산 방법을 결과를 본 뒤 정한 것
+  - 가상 보드(`VirtualBoard.m`, `stream-skeleton`의 코드)가 바로 이어진 새 접속을 늦게 받거나 첫 CONFIG를 놓치는 결함을 어느 단위에서 고칠지
+  - 정지를 요청한 직후(STOP을 보내기 전)에 끝나면 이유가 지워지는 표시기 동작을 고칠지(이전 판부터, 드묾)
+  - `docs/aidlc/rules.md` "교정"에 넣을 규칙 제안: 감사 기록의 시각은 `date`로 확인해 적는다(사용자 답 없음)
+  - 지원 샘플률에 5 MS/s를 넣을지는 답이 없어 지금 목록(0.25, 0.5, 1, 2 MS/s)을 유지한다
+- **마지막 갱신**: 2026-12-04T12:33+09:00
 
 ## 이어서 할 일
 
 <!-- 다음 세션이 바로 이어갈 수 있도록 마지막으로 끝낸 단계, 다음 행동, 아직 완성하지 않은 산출물을 적습니다. -->
 
-- 마지막으로 끝낸 것: `sg-signals`와 `viewer-core`의 3.1–3.3 승인(2026-12-04 10:30). 3.4를 시작함. 산출물은 `construction/sg-signals/design.md`, `construction/viewer-core/design.md`, 질문과 답은 각 폴더의 `design-questions.md`.
+- 마지막으로 끝낸 것: `sg-signals`와 `viewer-core`의 3.4 구현과 시험(보조 에이전트 둘이 단위마다 하나씩, 2026-12-04 10:31–11:26), 주 세션의 검토와 수정(ICD 검토와 재검토, 기록 검토 두 번, 11:26–12:33). 코드 커밋 `0a83075`(`sg-signals`), `833cb14`(`viewer-core`). 산출물은 `construction/sg-signals/measurements.md`, `construction/viewer-core/measurements.md`, `docs/interface.md`.
 - 다음 행동:
-  1. (끝남) 두 단위의 3.1–3.3 승인.
-  2. 두 단위의 3.4를 함께 진행한다(보조 에이전트 둘이 단위마다 하나씩). `sg-signals`는 PC의 MATLAB, `viewer-core`는 PC(Python 3.12, 화면 없는 부분)와 젯슨. `viewer-core`의 FR-33·FR-34 통합 시험은 `run_signal_board`가 생긴 뒤에 한다.
-  3. (이어짐) 팀 SDR 저장소: ICD에서 확인할 곳(`docs/interface.md`의 "팀에 확인할 것")을 팀에 묻는다. 팀 저장소의 Issue #4(열림)를 어떻게 할지 사용자가 정한다. SDR 로컬 `main`이 `origin/main`보다 13개 뒤다(사용자가 정리).
+  1. 사용자가 두 단위의 3.4를 승인하거나 수정을 요청한다(위 "대기 중인 결정"을 함께 확인).
+  2. 승인 뒤 `sg-app`(B2)과 `viewer-mod`(B3)의 3.1. `viewer-mod` 설계 때 CPU 여유를 다시 잰다(1 MS/s에서 그래프를 모두 켜면 표시기가 한 코어의 약 100 %를 씀).
+  3. (이어짐) 팀 SDR 저장소: ICD에서 확인할 곳(`docs/interface.md`의 "팀에 확인할 것", 지금 1–9)을 팀에 묻는다. 팀 저장소의 Issue #4(열림)를 어떻게 할지 사용자가 정한다. SDR 로컬 `main`이 `origin/main`보다 13개 뒤다(사용자가 정리).
   4. (이어짐) 참조 구현(`wireless-dsp-learning-hub`의 `jetson/labs/sdrp/python/`): `board_sim.py`, `pc_client.py`가 받는 `seq`를 2^32에서 되돌리지 않는다. 고친다면 그 저장소에서 고치고 이 저장소로 다시 가져온다(`sw/shared/sdrp/README.md`의 해시도 고침).
-- 시험 도구: 세션 임시 폴더의 `link_common.py`, `link_m1.py`, `link_m2.py`, `link_integ.py`(저장소 밖이라 없어질 수 있다. 다음 단위에서 PC ↔ 젯슨 시험을 자주 하게 되면 `tools/`에 넣을지 정한다).
-- 젯슨에 둔 것: `~/jetson-study/sw/`(코드, PC와 해시 같음), `~/jetson-study/output/run-001`–`008`(결과, PC로 모두 가져옴), `~/jetson-study/vendor/`(pyqtgraph `.deb`와 풀어 놓은 폴더. ADR-06에 따라 계속 둔다).
-- PC에 둔 것: `output/run-001`–`008`(젯슨에서 가져옴. 002는 없음), `output/pc-run-001`, `pc-run-005`–`008`. 방화벽 규칙 "SDRP 5000 (Jetson USB)"(사용자가 추가).
+- 시험 도구: `viewer-core` 통합 시험의 조작 스크립트(`scenario.py`)와 진행 스크립트(`driver.py`)는 저장소 밖이고, 사본이 `output/run-013`·`run-015`·`run-016`과 `output/pc-run-010`·`pc-run-011`에만 있다(커밋하지 않음). `stream-skeleton`의 `link_*.py`는 세션 임시 폴더에 있었다. 다음 단위에서도 PC ↔ 젯슨 화면 시험을 하면 `tools/`에 넣을지 정한다.
+- 젯슨에 둔 것: `~/jetson-study/sw/`(코드. `sw/jetson/iq-viewer`와 `sw/shared/sdrp`는 커밋 `833cb14`와 해시 같음. 그 뒤 저장소에서 표시기 `README.md`의 시험 개수 주석만 고쳤고, 젯슨에는 옮기지 않음), `~/jetson-study/output/run-001`–`018`(결과, PC로 모두 가져옴), `~/jetson-study/vendor/`(pyqtgraph `.deb`와 풀어 놓은 폴더. ADR-06에 따라 계속 둔다). 표시기와 시험 프로그램은 실행 중이 아니다.
+- PC에 둔 것: `output/run-001`–`018`(젯슨에서 가져옴. 002는 없음), `output/pc-run-001`, `pc-run-005`–`014`, `pc-run-sg01`. 방화벽 규칙 "SDRP 5000 (Jetson USB)"(사용자가 추가).
 - 이 저장소에서 연 세션(2026-12-04 09:50부터)에서는 훅과 `result-reviewer`, `icd-checker` 에이전트를 쓸 수 있다.
-- git: 이 저장소는 AI 도우미가 `main`에 커밋하고 push한다(`docs/aidlc/rules.md`). 원격은 GitHub 공개 저장소 `RobiscoI/jetson-study`. 3.1–3.3 설계 초안은 사용자 요청("진행 완료하면 git push해줘")으로 승인 전에 커밋해 올렸다.
+- git: 이 저장소는 AI 도우미가 `main`에 커밋하고 push한다(`docs/aidlc/rules.md`). 원격은 GitHub 공개 저장소 `RobiscoI/jetson-study`. 3.1–3.3 설계 초안과 3.4 코드·기록은 사용자 요청("진행 완료하면 git push해줘")으로 승인 전에 커밋해 올렸다.

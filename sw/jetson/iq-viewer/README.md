@@ -108,7 +108,7 @@ sh run_viewer.sh --no-gui --duration 30            # 창 없이 바로 받기 �
 저장소 최상위에서 실행합니다. PC(Python 3.12)와 젯슨(Python 3.6.9) 양쪽에서 돌립니다.
 
 ```bash
-python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v     # 80개
+python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v     # 82개
 ```
 
 `test_window.py`(4개)는 PyQt5와 pyqtgraph가 있을 때만 돌고, 없으면 건너뜁니다(PC). 젯슨에서는 창을 띄우지 않도록 `QT_QPA_PLATFORM=offscreen`으로 돌립니다.
