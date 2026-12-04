@@ -1,6 +1,6 @@
 """표시기 창. PyQt5 5.10과 pyqtgraph 0.10(Ubuntu 18.04의 패키지)에서 동작해야 한다.
 
-왼쪽: 수신 설정, 시작·정지, 신호 정보, 표시 선택, 측정값. 오른쪽: 켜진 그래프만 격자로 놓는다.
+왼쪽(세로 스크롤): 수신 설정, 시작·정지, 신호 정보, 표시 선택, 측정값. 오른쪽: 켜진 그래프만 격자로 놓는다.
 계산과 켜고 끄기의 판단은 view.GraphSet(Qt 없음)이 맡고, 이 파일은 입력과 그리기만 한다.
 """
 import sys
@@ -20,8 +20,14 @@ LEFT_AXIS_WIDTH = 60  # 스펙트럼과 워터폴의 왼쪽 축 폭을 같게 �
 # 워터폴 색표(5단계): 어두운 파랑 -> 파랑 -> 청록 -> 노랑 -> 빨강
 WATERFALL_COLORS = ((0, 0, 64), (0, 64, 255), (0, 255, 255), (255, 255, 0), (255, 0, 0))
 CONSTELLATION_RANGE = {"raw": 1.0, "symbols": 1.5}   # 받은 IQ는 풀스케일 기준 ±1, 심볼은 평균 전력 1 기준 ±1.5
+CONSTELLATION_COLOR = (0, 255, 255, 160)   # 성상도 점의 색(alpha 160, 겹치면 밝아짐)
+CONSTELLATION_DOT = 3                      # 성상도 점: 굵기 3, 네모 끝인 아주 짧은 선 -> 3x3화소 네모
 EYE_Y = 1.5
 MESSAGE_COLOR = (255, 200, 0)
+HIST_TITLE_S = 1.0    # 히스토그램 제목(σ, 양 끝 칸 비율)을 바꾸는 간격(초). 갱신마다 바꾸면 제목 칸 배치가 다시 돈다
+WINDOW_SIZE = (1800, 1000)   # 처음 창 크기. 화면의 사용 영역보다 크면 줄인다
+# 창 관리자가 창 밖에 붙이는 테두리(가로 합, 세로 합). 젯슨 화면(LXDE, openbox)의 _NET_FRAME_EXTENTS 2, 2, 29, 2(관찰).
+FRAME_ALLOWANCE = (4, 31)
 
 
 class RfAxis(pg.AxisItem):
@@ -33,6 +39,10 @@ class RfAxis(pg.AxisItem):
     def __init__(self, fc_getter, **kwargs):
         super(RfAxis, self).__init__("bottom", **kwargs)
         self._fc = fc_getter
+        # 자동 SI 배율을 끈다(결함 7). 켜 두면 범위가 ±1 MHz 이상(2 MS/s 이상)일 때 배율 1e-6이 tickStrings의
+        # scale로 와서 간격을 0.2 Hz로 읽어 소수 여섯째 자리까지 적고, 축 이름에 "(x1e+06)"이 붙는다.
+        # 축 이름을 붙이기 전(지금)에 꺼야 배율이 1로 남는다.
+        self.enableAutoSIPrefix(False)
 
     def tickStrings(self, values, scale, spacing):   # noqa: N802  (pyqtgraph의 이름)
         return view.rf_tick_strings(values, spacing * scale, self._fc())
@@ -92,6 +102,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.titled = None              # 창 제목에 설정을 적은 (클라이언트, 스트림 번호)
         self.symbols_drawn = False      # 성상도나 눈 다이어그램에 점, 선, 안내 글 중 무엇인가 있음
         self.constellation_mode = None  # 성상도 축을 맞춘 모드("raw", "symbols")
+        self.hist_title = view.Every(HIST_TITLE_S)
 
         self.client_signal = ClientSignal(self)
         self.client_signal.state_changed.connect(self.on_client_state, QtCore.Qt.QueuedConnection)
@@ -99,7 +110,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setWindowTitle("IQ 표시기")
         root = QtWidgets.QWidget()
         layout = QtWidgets.QHBoxLayout(root)
-        layout.addWidget(self._build_panel(), 0)
+        layout.addWidget(self._panel_scroll(self._build_panel()), 0)
         self.graph_area = QtWidgets.QWidget()
         self.grid = QtWidgets.QGridLayout(self.graph_area)
         self.grid.setContentsMargins(0, 0, 0, 0)
@@ -108,7 +119,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_graphs()
         self._relayout()
         self._update_controls()
-        self.resize(1800, 1000)
+        area = QtWidgets.QApplication.desktop().availableGeometry(self)
+        self.resize(*view.fit_window_size(WINDOW_SIZE, (area.width(), area.height()), FRAME_ALLOWANCE))
 
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self.refresh)
@@ -270,11 +282,28 @@ class MainWindow(QtWidgets.QMainWindow):
             label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
             mform.addRow(name, label)
             self.m_labels.append(label)
-        # 상태 칸은 오류 이유가 붙으면 두 줄이 된다. 처음부터 두 줄 높이를 잡아 왼쪽 칸들이 흔들리지 않게 한다.
+        # 상태 칸은 오류 이유가 붙으면 두 줄, 거부된 설정까지 붙으면 세 줄이 된다. 처음부터 두 줄 높이를 잡아
+        # 왼쪽 칸들이 덜 흔들리게 한다. 더 필요한 높이는 스크롤 영역(_panel_scroll)이 글 폭에 맞춰 준다.
         self.m_labels[0].setMinimumHeight(2 * self.m_labels[0].fontMetrics().lineSpacing())
         box.addWidget(meas)
         box.addStretch(1)
         return panel
+
+    def _panel_scroll(self, panel):
+        """왼쪽 칸을 세로 스크롤 영역에 넣는다(결함 8, 구현 질문 Q2 A).
+
+        창의 최소 높이가 왼쪽 칸의 높이(약 1489)에 묶이지 않아 젯슨 화면(1920x1080)에 들어간다. 스크롤 영역은
+        칸의 폭에 맞는 높이(줄바꿈하는 글의 높이 포함)를 주므로 상태 칸의 셋째 줄도 잘리지 않는다.
+        """
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidget(panel)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        # 세로 막대가 생겨도 칸이 좁아지지 않게 막대 폭만큼 넓게 잡는다.
+        scroll.setFixedWidth(panel.sizeHint().width() + scroll.verticalScrollBar().sizeHint().width())
+        self.panel_scroll = scroll
+        return scroll
 
     def _build_graphs(self):
         self.plots = {}
@@ -302,12 +331,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plots[view.WATERFALL] = fall
 
         # 성상도(FR-32): 점 모양·색·크기를 하나로 고정하고 갱신마다 setData 한 번(점마다 스타일을 주면 느림).
+        # 점마다 아주 짧은 선(view.constellation_pairs)을 굵기 3, 네모 끝으로 그려 3x3화소 네모로 보인다. 점 2048개를
+        # 경로 하나로 한 번에 그린다(구현 질문 Q2 A. ScatterPlotItem은 점마다 Python 반복이 돌아 젯슨에서 느렸다).
         const = pg.PlotWidget()
         const.setLabel("bottom", "I")
         const.setLabel("left", "Q")
         const.showGrid(x=True, y=True, alpha=0.3)
         const.setAspectLocked(True)
-        self.c_const = pg.ScatterPlotItem(pen=None, brush=pg.mkBrush(0, 255, 255, 160), size=3, symbol="o")
+        pen = pg.mkPen(color=CONSTELLATION_COLOR, width=CONSTELLATION_DOT)
+        pen.setCapStyle(QtCore.Qt.SquareCap)
+        self.c_const = pg.PlotCurveItem(pen=pen, connect="pairs", antialias=False)
         const.addItem(self.c_const)
         self.t_const = _message_item(const)
         self.plots[view.CONSTELLATION] = const
@@ -439,6 +472,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rate_meter = icd.RateMeter()
         self.rate = 0.0
         self.last_results = None
+        self.hist_title.reset()                 # 새로 시작하면 첫 갱신에서 히스토그램 제목을 바로 적는다
         client.start()
         self._update_controls()
         self.setWindowTitle("IQ 표시기 - {}:{}".format(host, port))   # 설정은 보드가 받아들인 뒤 refresh()가 적는다
@@ -520,7 +554,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.setWindowTitle("IQ 표시기 - {}:{} | {}".format(client.host, client.port,
                                                                   view.config_text(stats["config"])))
             results = self.graphs.tick(client, self.channel_index())
-            self.draw(results)
+            self.draw(results, now)
             self.fps_meter.frame()
             self.last_results = results
         elif self.symbols_drawn:
@@ -535,7 +569,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self._print_status(stats, results)      # 1초마다, 그리고 상태가 바뀐 갱신에서 바로
         self.printed_state = state
 
-    def draw(self, results):
+    def draw(self, results, now=None):
+        """계산 결과를 그래프에 넣는다. now(time.monotonic())는 히스토그램 제목을 1초에 한 번 바꾸는 데 쓴다."""
+        now = time.monotonic() if now is None else now
         spec = results.get(view.SPECTRUM)
         if spec is not None:
             self.c_spec.setData(spec["offset_hz"], spec["dbfs"])
@@ -553,8 +589,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if hist is not None:
             self.c_hist_i.setData(hist.edges, hist.i, stepMode=True)
             self.c_hist_q.setData(hist.edges, hist.q, stepMode=True)
-            self.plots[view.HISTOGRAM].setTitle(
-                "I σ {:.1f}, Q σ {:.1f} | 양 끝 칸 {:.2f} %".format(hist.std[0], hist.std[1], 100.0 * hist.end_fraction))
+            # 세로축(개수)의 자동 범위와 좌표 변환을 그리기 전에 푼다(구현 질문 Q2 A). pyqtgraph 0.10은 이것을 그리기
+            # 안에서 풀어, 범위가 바뀌면 그리기 중에 다시 그리기를 요청해 칸을 갱신마다 두 번 그렸다.
+            self.plots[view.HISTOGRAM].getViewBox().prepareForPaint()
+            if self.hist_title.due(now):
+                self.plots[view.HISTOGRAM].setTitle("I σ {:.1f}, Q σ {:.1f} | 양 끝 칸 {:.2f} %".format(
+                    hist.std[0], hist.std[1], 100.0 * hist.end_fraction))
         wave = results.get(view.TIME)
         if wave is not None:
             self.c_time_i.setData(wave["t_ms"], wave["i"])
@@ -566,11 +606,16 @@ class MainWindow(QtWidgets.QMainWindow):
             points = result["points"]
             if result["mode"] != self.constellation_mode:
                 self._set_constellation_range(result["mode"])
-            self.c_const.setData(x=points.real, y=points.imag)
+            x, y = view.constellation_pairs(points)
+            self.c_const.setData(x=x, y=y)
         elif status != "gap":                   # 끊김이면 이전 그림을 남기고 글만 보인다
-            self.c_const.clear()
+            self._clear_constellation()
         self.t_const.setText(result["message"])
         self.symbols_drawn = True
+
+    def _clear_constellation(self):
+        # PlotCurveItem.clear()는 다시 그리기를 요청하지 않아(0.10) 빈 자료를 넣는다.
+        self.c_const.setData(x=np.empty(0), y=np.empty(0))
 
     def _draw_eye(self, result):
         status = result["status"]
@@ -583,7 +628,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.symbols_drawn = True
 
     def _clear_symbol_graphs(self):
-        self.c_const.clear()
+        self._clear_constellation()
         self.t_const.setText("")
         for curve, text in zip(self.c_eye, self.t_eye):
             curve.clear()

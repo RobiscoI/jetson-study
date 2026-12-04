@@ -5,6 +5,8 @@
   다이어그램이 함께 쓴다(tick 한 번에 한 번만 계산).
 - 신호 정보(SignalInfo), 워터폴(Waterfall), 축과 글자에 쓰는 수신 설정(ShownConfig).
 - 측정값 글자, 그래프 배치, 입력값 해석, RF 주파수 눈금 글자, 초당 그리기 횟수 통계.
+- 그리기 자료: 성상도 점을 그리는 짧은 선(constellation_pairs), 처음 창 크기(fit_window_size),
+  일정 간격마다 한 번(Every, 히스토그램 제목).
 """
 import decimal
 import math
@@ -30,6 +32,9 @@ HIST_BINS = 128
 IDLE_NOTICE_S = 2.0                           # 수신 중 이 시간 넘게 DATA가 없으면 "응답 없음"을 붙인다
 
 CONSTELLATION_POINTS = 2048                   # 성상도에 그리는 최근 점(샘플 또는 심볼) 수
+# 성상도 점은 점마다 I를 이만큼(데이터 단위) 옮긴 아주 짧은 선으로 그린다(구현 질문 Q2 A, constellation_pairs).
+# 길이 0이면 Qt가 칸을 가로지르는 띠로 그리고, 길면 확대했을 때 점이 가로로 늘어난다. 고른 까닭은 measurements.md.
+CONSTELLATION_STUB = 1e-8
 EYE_TRACES = 200                              # 눈 다이어그램에 겹쳐 그리는 2심볼 구간 수
 EYE_POINTS_PER_SYMBOL = 32                    # 눈 다이어그램에 그리는 심볼당 최대 점 수
 SYMBOL_SAMPLES_MAX = 1 << 17                  # 심볼 계산에 쓰는 샘플 수의 상한(원형 버퍼 2^20 안)
@@ -506,6 +511,47 @@ def parse_wf_range(low_text, high_text):
     if values[0] >= values[1]:
         raise ValueError("최소({:g})가 최대({:g})보다 작아야 합니다".format(values[0], values[1]))
     return values[0], values[1]
+
+
+# ---- 그리기 자료 -----------------------------------------------------------------
+
+def constellation_pairs(points, stub=CONSTELLATION_STUB):
+    """성상도 점(복소수 N개) -> 점마다 아주 짧은 선 하나의 (x, y). 둘 다 float64, 길이 2N.
+
+    짝수 번째는 점 자리, 홀수 번째는 I만 stub만큼 옮긴 자리다. 창은 이것을 PlotCurveItem(connect="pairs",
+    굵기 3, 네모 끝) 하나에 넣어 점 2048개를 경로 하나로 그린다. float32에 stub을 더하면 반올림으로 길이가
+    0이 될 수 있어 float64로 바꾼 뒤 더한다.
+    """
+    points = np.asarray(points)
+    x = np.repeat(points.real.astype(np.float64), 2)
+    y = np.repeat(points.imag.astype(np.float64), 2)
+    x[1::2] += stub
+    return x, y
+
+
+def fit_window_size(want, available, frame):
+    """처음 창 크기 (가로, 세로). 원하는 크기와 (화면의 사용 영역 - 창 테두리) 중 작은 쪽, 최소 1.
+
+    want, available, frame: (가로, 세로). frame은 창 관리자가 창 밖에 붙이는 테두리(제목 줄 포함)의 합이다.
+    """
+    return tuple(max(1, min(int(w), int(a) - int(f))) for w, a, f in zip(want, available, frame))
+
+
+class Every(object):
+    """period초에 한 번만 due()가 참이다. 처음과 reset() 뒤 첫 번은 바로 참."""
+
+    def __init__(self, period):
+        self.period = float(period)
+        self.last = None
+
+    def due(self, now):
+        if self.last is None or now - self.last >= self.period:
+            self.last = now
+            return True
+        return False
+
+    def reset(self):
+        self.last = None
 
 
 # ---- 표시 글자 -------------------------------------------------------------------

@@ -628,5 +628,42 @@ class FpsTest(unittest.TestCase):
         self.assertEqual(view.FpsMeter(0.0).summary(), {})
 
 
+class DrawDataTest(unittest.TestCase):
+    def test_constellation_pairs(self):
+        # 구현 질문 Q2 A: 성상도 점마다 아주 짧은 선 하나. 짝수 번째는 점 자리, 홀수 번째는 I만 CONSTELLATION_STUB만큼
+        # 옮긴 자리. 길이가 0이면 Qt가 칸을 가로지르는 띠로 그린다(run-030). float32 점(1.4에 1e-8을 더하면 float32로는
+        # 그대로)도 float64로 바꿔 더하므로 길이가 0이 되지 않는다.
+        points = np.array([0.0 + 0.0j, 1.4 - 0.7j, -1.5 + 1.5j, 0.3 + 2.0j], dtype=np.complex64)
+        x, y = view.constellation_pairs(points)
+        self.assertEqual((x.dtype, y.dtype), (np.float64, np.float64))
+        self.assertEqual((x.shape, y.shape), ((8,), (8,)))
+        np.testing.assert_array_equal(x[0::2], points.real.astype(np.float64))
+        np.testing.assert_array_equal(y[0::2], points.imag.astype(np.float64))
+        np.testing.assert_array_equal(y[1::2], y[0::2])
+        np.testing.assert_allclose(x[1::2] - x[0::2], view.CONSTELLATION_STUB, rtol=1e-6)
+        x, y = view.constellation_pairs(np.zeros(0, dtype=np.complex128))
+        self.assertEqual((x.shape, y.shape), ((0,), (0,)))
+        # 길이: 데이터 1당 1000화소(젯슨 화면의 성상도 칸은 약 200–450)여도 1/1000화소 미만이고, Qt가 같은 점으로
+        # 보는 차이(Qt 5.9는 1e-12, Qt 5.15는 값의 1e-12배)보다 ±1.5인 점에서 1000배 넘게 길다.
+        self.assertLess(view.CONSTELLATION_STUB * 1000.0, 1e-3)
+        self.assertGreater(view.CONSTELLATION_STUB, 1e-12 * 1.5 * 1000.0)
+
+    def test_fit_window_size(self):
+        # 결함 8: 처음 창 크기는 원하는 크기와 (사용 영역 - 창 테두리) 중 작은 쪽. 젯슨 화면은 사용 영역 1920x1054
+        # (아래 패널 26줄), 창 테두리 좌우 2+2, 위 29, 아래 2(관찰, run-030).
+        self.assertEqual(view.fit_window_size((1800, 1000), (1920, 1054), (4, 31)), (1800, 1000))
+        self.assertEqual(view.fit_window_size((1800, 1000), (1366, 738), (4, 31)), (1362, 707))
+        self.assertEqual(view.fit_window_size((1800, 1000), (2, 2), (4, 31)), (1, 1))
+
+    def test_every(self):
+        # 히스토그램 제목을 1초에 한 번 바꾸는 데 쓴다(구현 질문 Q2 A). 처음과 reset() 뒤 첫 번은 바로 참.
+        every = view.Every(1.0)
+        self.assertEqual([every.due(t) for t in (10.0, 10.5, 10.99, 11.0, 11.2, 12.5)],
+                         [True, False, False, True, False, True])
+        every.reset()
+        self.assertTrue(every.due(12.6))
+        self.assertFalse(every.due(12.7))
+
+
 if __name__ == "__main__":
     unittest.main()
