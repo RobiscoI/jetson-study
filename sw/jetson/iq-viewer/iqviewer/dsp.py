@@ -1,4 +1,6 @@
-"""스펙트럼 계산. numpy 1.13.3에서 동작한다."""
+"""그래프와 측정값의 계산. 화면과 무관하다. numpy 1.13.3에서 동작한다."""
+import collections
+
 import numpy as np
 
 # 한(Hann) 창의 등가 잡음 대역폭(칸 수). 톤의 전력은 주변 칸의 합을 이 값으로 나눠 구한다.
@@ -72,3 +74,54 @@ def find_tone(iq, fs_hz, full_scale=32767.0, nfft=4096, navg=8):
         return None
     peak = peak_bin(spectrum)
     return float(freq_axis(fs_hz, nfft)[peak]), tone_level_dbfs(spectrum, peak)
+
+
+def power_dbfs(iq, full_scale=32767.0):
+    """평균 전력 (I^2 + Q^2) / full_scale^2 을 dBFS로. 샘플이 없거나 모두 0이면 None("신호 없음")."""
+    iq = np.asarray(iq)
+    if iq.size == 0:
+        return None
+    x = iq.astype(np.float64)
+    power = float(np.mean(x[:, 0] ** 2 + x[:, 1] ** 2)) / (float(full_scale) ** 2)
+    if power <= 0.0:
+        return None
+    return 10.0 * np.log10(power)
+
+
+Histogram = collections.namedtuple("Histogram", "edges i q end_fraction mean std")
+Histogram.__doc__ = """histogram_iq의 결과.
+
+edges: 칸 경계(bins + 1개, -full_scale..+full_scale). i, q: 칸마다의 개수(int64).
+end_fraction: I와 Q 값 중 양 끝 칸(맨 왼쪽, 맨 오른쪽)에 든 비율(클리핑이 있으면 커진다).
+mean, std: (I, Q) 각각의 평균과 표준편차(int16 값 단위).
+"""
+
+
+def histogram_iq(iq, full_scale=32767.0, bins=128):
+    """I와 Q 각각의 히스토그램. -full_scale..+full_scale을 bins칸으로 나누고, 범위 밖 값은 양 끝 칸에 넣는다."""
+    iq = np.asarray(iq)
+    if iq.ndim != 2 or iq.shape[1] != 2:
+        raise ValueError("iq는 (n, 2) 배열이어야 합니다: {}".format(iq.shape))
+    bins = int(bins)
+    if bins < 2:
+        raise ValueError("bins는 2 이상이어야 합니다: {}".format(bins))
+    fs = float(full_scale)
+    edges = np.linspace(-fs, fs, bins + 1)
+    n = iq.shape[0]
+    if n == 0:
+        zeros = np.zeros(bins, dtype=np.int64)
+        return Histogram(edges, zeros, zeros.copy(), 0.0, (0.0, 0.0), (0.0, 0.0))
+    x = iq.astype(np.float64)
+    index = np.floor((x + fs) * (bins / (2.0 * fs))).astype(np.intp)
+    np.clip(index, 0, bins - 1, out=index)
+    counts_i = np.bincount(index[:, 0], minlength=bins).astype(np.int64)
+    counts_q = np.bincount(index[:, 1], minlength=bins).astype(np.int64)
+    ends = counts_i[0] + counts_i[-1] + counts_q[0] + counts_q[-1]
+    mean = (float(x[:, 0].mean()), float(x[:, 1].mean()))
+    std = (float(x[:, 0].std()), float(x[:, 1].std()))
+    return Histogram(edges, counts_i, counts_q, float(ends) / (2.0 * n), mean, std)
+
+
+def time_axis_ms(n, fs_hz):
+    """시간 파형의 가로축(ms). 0부터 (n - 1) / fs까지."""
+    return np.arange(int(n)) * (1000.0 / float(fs_hz))

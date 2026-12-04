@@ -204,7 +204,8 @@ class ClientTest(unittest.TestCase):
 
         self.assertTrue(client.stop())
         stats = client.stats()
-        self.assertEqual(stats["state"], icd.CLOSED)
+        self.assertEqual(stats["state"], icd.STOPPED)        # ACK(STOP)을 받으면 "정지"(FR-26)
+        self.assertEqual(stats["detail"], "ACK(STOP) 받음")
         self.assertEqual(stats["samples"], blocks * PKT)     # STOP 뒤의 DATA는 버렸다
         self.assertEqual((stats["lost_samples"], stats["order_errors"], stats["link_errors"]), (0, 0, 0))
         self.assertEqual(seen["config"], CONFIG)
@@ -428,7 +429,7 @@ class ClientTest(unittest.TestCase):
         self.client.start()
         self.assertTrue(wait_until(lambda: self.client.stats()["link_errors"] >= 2, 10.0))
         stats = self.client.stats()
-        self.assertEqual(stats["state"], icd.DISCONNECTED)
+        self.assertIn(stats["state"], (icd.DISCONNECTED, icd.CONNECTING))   # 다시 시도하는 순간일 수 있다
         self.assertTrue(stats["detail"])
         self.assertTrue(self.client.running())
         self.assertEqual(stats["connects"], 0)
@@ -448,7 +449,8 @@ class ClientTest(unittest.TestCase):
         self.client.start()
         self.assertTrue(wait_until(lambda: self.client.stats()["link_errors"] >= 1, 10.0))
         self.assertTrue(self.client.stop(timeout=5.0))
-        self.assertEqual(self.state(), icd.CLOSED)
+        self.assertEqual(self.state(), icd.STOPPED)
+        self.assertEqual(self.client.stats()["detail"], "")   # STOP을 보낼 연결이 없었다
 
     def test_config_rejected(self):
         def script(link, _session):
@@ -510,7 +512,8 @@ class ClientTest(unittest.TestCase):
         began = time.monotonic()
         self.assertTrue(client.stop())
         self.assertLess(time.monotonic() - began, 3.0)       # STOP_TIMEOUT_S(시험에서는 1초) 뒤에 닫는다
-        self.assertEqual(self.state(), icd.CLOSED)
+        self.assertEqual(self.state(), icd.STOPPED_NO_ACK)
+        self.assertEqual(client.stats()["detail"], "1초 안에 ACK(STOP)이 오지 않아 연결을 닫음")
 
     def test_stop_during_fast_stream(self):
         # DATA가 쉬지 않고 올 때도 STOP이 나가고 ACK(STOP)까지 읽는다.
@@ -537,7 +540,7 @@ class ClientTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: client.stats()["samples"] >= 50 * PKT))
         self.assertTrue(client.stop())
         stats = client.stats()
-        self.assertEqual(stats["state"], icd.CLOSED)
+        self.assertEqual(stats["state"], icd.STOPPED)
         self.assertEqual((stats["lost_samples"], stats["order_errors"], stats["format_errors"],
                           stats["link_errors"]), (0, 0, 0, 0))
         self.assertEqual(self.board.links[0].received[-1][0], sdrp.T_STOP)
@@ -568,8 +571,226 @@ class ClientTest(unittest.TestCase):
         began = time.monotonic()
         self.assertTrue(client.stop(timeout=6.0))
         self.assertLess(time.monotonic() - began, 3.0)       # STOP_TIMEOUT_S는 시험에서 1초
-        self.assertEqual(self.state(), icd.CLOSED)
-        self.assertEqual(client.stats()["link_errors"], 1)
+        self.assertEqual(self.state(), icd.STOPPED_NO_ACK)
+        self.assertEqual(client.stats()["link_errors"], 0)   # 연결 오류가 아니라 정지 절차의 끝이다
+        self.assertEqual(client.stats()["unverified_gaps"], 0)
+
+    def test_stop_board_closes_without_ack(self):
+        # STOP 뒤 보드가 ACK(STOP) 없이 닫으면 기한을 기다리지 않고 "정지(ACK 없음)"으로 끝내고 이유를 적는다.
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_stop()                     # 돌아가면 FakeBoard가 연결을 닫는다
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        self.assertTrue(client.stop())
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED_NO_ACK)
+        self.assertEqual(stats["detail"], "ACK(STOP) 없이 보드가 연결을 닫음")
+        self.assertEqual((stats["link_errors"], stats["unverified_gaps"]), (0, 0))
+        self.assertEqual(self.board.sessions, 1)             # 다시 접속하지 않는다
+
+    def test_stop_ends_with_format_error(self):
+        # STOP 뒤에 형식이 틀린 메시지가 오면 ACK(STOP)을 받지 못한 것으로 끝낸다. 형식 오류로 세지만
+        # 사용자가 끝낸 스트림이므로 미확인 구간으로 세지 않는다(docs/interface.md "표시기의 검사").
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_stop()
+            link.conn.sendall(b"SDR\x00" + sdrp.pack_msg(sdrp.T_DATA, 3, data_payload(PKT))[4:])
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        self.assertTrue(client.stop())
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED_NO_ACK)
+        self.assertTrue(stats["detail"].startswith("STOP 뒤 형식 오류: magic"), stats["detail"])
+        self.assertEqual((stats["format_errors"], stats["unverified_gaps"], stats["link_errors"]), (1, 0, 0))
+        self.assertEqual(self.board.sessions, 1)
+
+    def test_stop_ack_with_error_status(self):
+        # ACK(STOP)의 status가 0이 아니면(ICD가 정하지 않은 경우) "정지"로 끝내고 이유에 오류를 보인다.
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP, sdrp.ST_EINVAL)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        self.assertTrue(client.stop())
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED)
+        self.assertEqual(stats["detail"], "ACK(STOP) 받음, status EINVAL (-22)")
+        self.assertEqual((stats["format_errors"], stats["unverified_gaps"]), (0, 0))
+
+    def test_stop_ends_with_unexpected_ack(self):
+        # STOP 뒤에 ACK(STOP)이 아닌 ACK(CONFIG)가 오면 형식 오류로 세고 "정지(ACK 없음)"으로 끝낸다.
+        # 메시지 종류와 ACK의 검사가 정지 절차의 예외 처리 안에 있는지를 가린다(ICD 재검토).
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_stop()
+            link.ack(sdrp.T_CONFIG)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        self.assertTrue(client.stop())
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED_NO_ACK)
+        self.assertTrue(stats["detail"].startswith("STOP 뒤 형식 오류: 예상하지 않은 ACK"), stats["detail"])
+        self.assertEqual((stats["format_errors"], stats["unverified_gaps"], stats["link_errors"]), (1, 0, 0))
+        self.assertEqual(self.board.sessions, 1)
+
+    def test_stop_board_resets_connection(self):
+        # STOP 뒤 보드가 RST로 끊으면(SO_LINGER 0으로 닫음) "정지(ACK 없음)"과 끊긴 이유로 끝낸다.
+        # 연결 오류나 미확인 구간으로 세지 않는다.
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_stop()
+            link.conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            link.conn.close()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        self.assertTrue(client.stop())
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED_NO_ACK)
+        self.assertTrue(stats["detail"].startswith("ACK(STOP)을 받기 전에 연결이 끊김: "), stats["detail"])
+        self.assertEqual((stats["link_errors"], stats["unverified_gaps"], stats["format_errors"]), (0, 0, 0))
+        self.assertEqual(self.board.sessions, 1)
+
+    # ---- viewer-core: 샘플 번호, 연결 상태, 미확인 구간, 무응답 --------------------------
+
+    def test_snapshot_index_and_contiguity(self):
+        gap = 100
+        after = 10 * PKT + gap               # 건너뛴 뒤 첫 first_sample
+
+        def script(link, _session):
+            link.handshake()
+            for k in range(10):
+                link.data(k * PKT)
+            for k in range(4):
+                link.data(after + k * PKT)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 14 * PKT))
+        iq, first, contiguous, stream = client.snapshot(4 * PKT)
+        self.assertEqual((first, contiguous, stream), (after, True, 1))
+        np.testing.assert_array_equal(iq, ramp(after, 4 * PKT)[:, 0, :])
+        _iq, first, contiguous, _stream = client.snapshot(4 * PKT + 1)   # 건너뛴 지점을 넘어감
+        self.assertEqual((first, contiguous), (after - 1, False))
+        _iq, first, contiguous, _stream = client.snapshot(PKT)
+        self.assertEqual((first, contiguous), (after + 3 * PKT, True))
+        self.assertEqual(client.stats()["lost_samples"], gap)
+
+    def test_snapshot_after_ring_wraps(self):
+        def script(link, _session):
+            link.handshake()
+            for k in range(10):
+                link.data(k * PKT)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        client = self.start(script, buffer_samples=1000)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 10 * PKT))
+        iq, first, contiguous, stream = client.snapshot(5000)          # 버퍼보다 많이 달라고 함
+        self.assertEqual((iq.shape[0], first, contiguous, stream), (1000, 10 * PKT - 1000, True, 1))
+        np.testing.assert_array_equal(iq, ramp(10 * PKT - 1000, 1000)[:, 0, :])
+
+    def test_snapshot_bad_channel(self):
+        client = self.make_client(free_port())
+        with self.assertRaises(ValueError):
+            client.snapshot(10, channel=1)
+        iq, first, contiguous, stream = client.snapshot(10)           # 아직 아무것도 받지 않음
+        self.assertEqual((iq.shape, first, contiguous, stream), ((0, 2), 0, True, 0))
+
+    def test_drop_counts_unverified_gap_and_new_stream(self):
+        release = threading.Event()
+
+        def script(link, session):
+            link.handshake()
+            link.data(0)
+            link.data(PKT)
+            if session == 1:
+                return                           # 수신 중에 끊는다(보드를 끈 경우와 같음)
+            release.wait(5.0)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        self.board = FakeBoard(script)
+        self.client = self.make_client(self.board.port)
+        self.client.RECONNECT_S = 1.0            # "연결 끊김"을 볼 수 있게 다시 접속을 늦춘다
+        self.client.start()
+        client = self.client
+        self.assertTrue(wait_until(lambda: self.state() == icd.LOST))
+        stats = client.stats()
+        self.assertEqual((stats["unverified_gaps"], stats["lost_samples"], stats["stream_id"]), (1, 0, 1))
+        self.assertIn("EOFError", stats["detail"])
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 4 * PKT))
+        stats = client.stats()
+        self.assertEqual((stats["state"], stats["stream_id"], stats["unverified_gaps"]), (icd.RECEIVING, 2, 1))
+        self.assertEqual(stats["lost_samples"], 0)           # 새 스트림의 first_sample 0은 손실이 아니다
+        _iq, first, contiguous, stream = client.snapshot(2 * PKT)
+        self.assertEqual((first, contiguous, stream), (0, True, 2))
+        _iq, _first, contiguous, _stream = client.snapshot(2 * PKT + 1)   # 앞 스트림까지 걸침
+        self.assertFalse(contiguous)
+        release.set()
+
+    def test_no_board_shows_disconnected_within_3s(self):
+        # FR-24 (1): 보드 없이 시작하면 3초 안에 "연결 안 됨". 접속 제한(2초)은 바꾸지 않는다.
+        client = icd.IcdClient("127.0.0.1", free_port(), CONFIG)
+        self.client = client
+        began = time.monotonic()
+        client.start()
+        self.assertTrue(wait_until(lambda: self.state() == icd.DISCONNECTED, 3.0))
+        self.assertLess(time.monotonic() - began, 3.0)
+        self.assertTrue(client.stats()["detail"])
+        self.assertEqual(icd.IcdClient.CONNECT_TIMEOUT_S, 2.0)
+
+    def test_idle_notice_and_reconnect(self):
+        def script(link, session):
+            link.handshake()
+            link.data(0)
+            if session == 1:
+                link.wait_closed(10.0)           # 아무것도 보내지 않고 기다린다
+                return
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+
+        self.board = FakeBoard(script)
+        self.client = self.make_client(self.board.port)
+        self.client.IDLE_TIMEOUT_S = 3.0         # 시험 시간을 줄이려고 10초 대신 3초(같은 경로)
+        self.client.start()
+        client = self.client
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        began = time.monotonic()
+        self.assertTrue(wait_until(lambda: client.stats()["idle_s"] >= 2.0, 4.0))
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.RECEIVING)
+        self.assertGreaterEqual(time.monotonic() - began, 1.9)
+        self.assertTrue(wait_until(lambda: client.stats()["connects"] == 2, 6.0))
+        waited = time.monotonic() - began
+        self.assertGreaterEqual(waited, 2.5)                 # 3초 ± 0.5초(폴링 0.2초, 다시 접속 0.1초)
+        self.assertLessEqual(waited, 3.5)
+        stats = client.stats()
+        self.assertEqual(stats["unverified_gaps"], 1)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == 2 * PKT))
+        self.assertLess(client.stats()["idle_s"], 2.0)
+
+    def test_stats_carry_config(self):
+        client = self.make_client(free_port())
+        stats = client.stats()
+        self.assertEqual(stats["config"], CONFIG)
+        self.assertEqual((stats["state"], stats["idle_s"], stats["unverified_gaps"], stats["stream_id"]),
+                         (icd.STOPPED, 0.0, 0, 0))          # 시작 전은 "정지"
 
     def test_bad_ch_mask(self):
         for ch_mask in (0, 4, 5, 6, 7):

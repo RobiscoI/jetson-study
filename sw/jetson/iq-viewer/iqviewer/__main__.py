@@ -1,7 +1,8 @@
 """표시기 실행:  python3 -m iqviewer [옵션]
 
-수신 설정(중심 주파수, 샘플률 등)은 표시기가 정해 CONFIG로 보낸다.
---no-gui를 주면 창 없이 받기만 하고 통계를 1초마다 출력한다.
+수신 설정(중심 주파수, 샘플률 등)은 표시기가 정해 CONFIG로 보낸다. 창에서는 옵션 값이 수신 설정
+칸의 처음 값이 되고, --start를 주면 창이 뜨자마자 시작한다(주지 않으면 [시작]을 기다린다).
+--no-gui를 주면 창 없이 바로 받기 시작하고 통계를 1초마다 출력한다.
 """
 import argparse
 import json
@@ -10,6 +11,7 @@ import time
 
 from . import client as icd
 from . import report
+from . import view
 
 
 def parse_args(argv=None):
@@ -25,8 +27,14 @@ def parse_args(argv=None):
     p.add_argument("--gain-db", type=int, default=0)
     p.add_argument("--pkt-samples", type=int, default=4096, help="DATA 하나의 채널당 샘플 수")
     p.add_argument("--full-scale", type=float, default=32767.0, help="0 dBFS로 볼 int16 값")
-    p.add_argument("--nfft", type=int, default=4096)
-    p.add_argument("--navg", type=int, default=8)
+    p.add_argument("--nfft", "--fft", dest="nfft", type=int, default=4096,
+                   help="FFT 크기(2의 거듭제곱). 창의 목록은 1024, 2048, 4096")
+    p.add_argument("--navg", type=int, default=8, help="스펙트럼 평균 횟수")
+    p.add_argument("--time-samples", type=int, default=2048, help="시간 파형에 그릴 샘플 수(256–16384)")
+    p.add_argument("--graphs", default=",".join(view.GRAPH_TITLES),
+                   help="처음에 켤 그래프(쉼표로 구분): spectrum, histogram, time. 빈 값이면 모두 끔")
+    p.add_argument("--start", action="store_true", help="창이 뜨자마자 수신을 시작한다")
+    p.add_argument("--quiet", action="store_true", help="창에서 1초마다 상태 줄을 출력하지 않는다")
     p.add_argument("--no-gui", action="store_true", help="창 없이 받기만 한다(측정용)")
     p.add_argument("--duration", type=float, default=0.0, help="이 시간(초) 뒤에 끝낸다. 0이면 끌 때까지")
     p.add_argument("--screenshot", default="", help="창을 닫을 때 화면을 이 파일(PNG)로 저장한다")
@@ -37,6 +45,14 @@ def parse_args(argv=None):
         p.error("--full-scale은 0보다 커야 합니다")
     if args.nfft < 8 or args.nfft & (args.nfft - 1):
         p.error("--nfft는 8 이상의 2의 거듭제곱이어야 합니다")
+    if not view.NAVG_RANGE[0] <= args.navg <= view.NAVG_RANGE[1]:
+        p.error("--navg는 {}–{}이어야 합니다".format(*view.NAVG_RANGE))
+    if not view.TIME_SAMPLES_RANGE[0] <= args.time_samples <= view.TIME_SAMPLES_RANGE[1]:
+        p.error("--time-samples는 {}–{}이어야 합니다".format(*view.TIME_SAMPLES_RANGE))
+    args.graphs = [name.strip() for name in args.graphs.split(",") if name.strip()]
+    unknown = [name for name in args.graphs if name not in view.GRAPH_TITLES]
+    if unknown:
+        p.error("--graphs에 알 수 없는 그래프: {}".format(", ".join(unknown)))
     problem = icd.check_config(config_of(args))
     if problem:
         p.error(problem)
@@ -93,13 +109,13 @@ def run_headless(args, client):
 
 def main(argv=None):
     args = parse_args(argv)
-    client = make_client(args)
-    client.start()
     if args.no_gui:
+        client = make_client(args)
+        client.start()
         summary = run_headless(args, client)
     else:
         from . import window   # PyQt5와 pyqtgraph는 창을 쓸 때만 불러온다
-        summary = window.run(args, client)
+        summary = window.run(args)
     print("SUMMARY " + json.dumps(summary, ensure_ascii=False, sort_keys=True))
     if summary["state"] == icd.REJECTED:
         return 2

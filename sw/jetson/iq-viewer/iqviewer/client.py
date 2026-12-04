@@ -12,13 +12,16 @@ from . import SDRP_DIR  # noqa: F401  (sdrp를 불러올 경로를 준비한다)
 import sdrp
 
 # 상태 이름. 화면과 출력에 그대로 쓴다.
-DISCONNECTED = "연결 안 됨"
+STOPPED = "정지"                    # 시작 전, 사용자가 정지해 ACK(STOP)을 받음(status가 0이 아니면 이유에 적음), 보드가 전송을 끝냄
+STOPPED_NO_ACK = "정지(ACK 없음)"   # 사용자가 정지했으나 ACK(STOP)을 받지 못하고 끝남(기한, 보드가 닫음, 형식 오류)
+CONNECTING = "접속 중"
+DISCONNECTED = "연결 안 됨"         # 이번 시작 뒤 한 번도 수신하지 못함
+LOST = "연결 끊김"                  # 수신한 적이 있는데 연결이 끊김(다시 접속을 시도함)
 CONFIGURING = "설정 중"
 RECEIVING = "수신 중"
-STOPPED = "정지"
 REJECTED = "설정 거부"
 STOPPING = "정지 중"
-CLOSED = "닫힘"
+CLOSED = "닫힘"                     # 위 어느 것도 아닌 채로 수신 스레드가 끝남(정상 경로에서는 나오지 않음)
 
 DEFAULT_CONFIG = dict(fc_hz=915000000, fs_hz=1000000, bw_hz=1000000, ch_mask=1,
                       gain_mode=0, gain_db=0, pkt_samples=4096)
@@ -48,18 +51,24 @@ class _StopRequested(Exception):
     """메시지 사이에서 정지 요청을 발견했다."""
 
 
+class _StopNoAck(Exception):
+    """STOP을 보냈으나 ACK(STOP)을 받지 못하고 끝났다(기한, 보드가 닫음, 형식 오류). 메시지는 그 이유."""
+
+
 class IcdClient(object):
     """보드에 접속해 CONFIG와 START를 보내고 DATA를 받아 원형 버퍼에 쌓는다.
 
     client = IcdClient("192.168.55.100", 5000, config)
     client.start()
     iq = client.latest(32768)        # int16 (n, 2). 아직 그만큼 없으면 있는 만큼
+    iq, first, contiguous, stream = client.snapshot(32768)   # 샘플 번호와 함께
     stats = client.stats()           # dict
     client.stop()                    # STOP을 보내고 ACK(STOP)을 기다린 뒤 닫는다
+    client.stop(timeout=0)           # 정지만 요청하고 바로 돌아온다(화면에서 쓴다)
     """
 
     RECONNECT_S = 2.0        # 다시 접속하는 간격
-    CONNECT_TIMEOUT_S = 3.0
+    CONNECT_TIMEOUT_S = 2.0  # FR-24 (1): 보드가 없으면 3초 안에 "연결 안 됨"을 보이기 위해 2초
     ACK_TIMEOUT_S = 5.0      # CONFIG, START의 ACK를 기다리는 시간
     STOP_TIMEOUT_S = 3.0     # STOP 뒤 ACK(STOP)을 기다리는 시간
     IDLE_TIMEOUT_S = 10.0    # 수신 중에 이 시간 동안 아무것도 오지 않으면 다시 접속한다
@@ -79,11 +88,20 @@ class IcdClient(object):
         self._lock = threading.Lock()
         self._write = 0              # 다음에 쓸 위치
         self._stored = 0             # 버퍼에 들어 있는 샘플 수(최대 버퍼 크기)
-        self._stats = dict(state=DISCONNECTED, detail="", connects=0, samples=0, bytes=0,
+        # 샘플 번호. _written은 버퍼에 넣은 샘플의 누적 수, _segment는 지금 이어지는 구간이 시작된
+        # 때의 _written 값(손실, 뒤로 간 first_sample, 새 스트림에서 새로 잡는다), _end_index는 버퍼
+        # 마지막 샘플 다음의 스트림 안 번호(first_sample 기준)다.
+        self._written = 0
+        self._segment = 0
+        self._end_index = 0
+        self._last_data = None       # 마지막 DATA를 받은 시각(time.monotonic). 수신 중일 때만
+        self._ever_received = False  # 이번 시작 뒤 한 번이라도 수신 중이 됐는가
+        self._stats = dict(state=STOPPED, detail="", connects=0, samples=0, bytes=0,
                            data_msgs=0, lost_samples=0, order_errors=0, format_errors=0,
-                           link_errors=0, stream_samples=0)
+                           link_errors=0, stream_samples=0, unverified_gaps=0, stream_id=0)
         self._stop = threading.Event()
         self._stop_sent = False
+        self._stop_end = None        # 정지 절차가 끝난 모양 (상태, 이유). STOP을 보낸 뒤에만 정한다
         self._thread = None
         self._sock = None
         self._tx_seq = 0
@@ -101,7 +119,10 @@ class IcdClient(object):
         self._thread.start()
 
     def stop(self, timeout=None):
-        """정지를 요청하고 수신 스레드가 끝나기를 기다린다. 끝났으면 True."""
+        """정지를 요청하고 수신 스레드가 끝나기를 기다린다. 끝났으면 True.
+
+        timeout=0이면 기다리지 않는다(화면 스레드를 막지 않으려고). 끝났는지는 running()으로 본다.
+        """
         self._stop.set()
         thread = self._thread
         if thread is None:
@@ -129,11 +150,41 @@ class IcdClient(object):
             tail = self._ring[:begin + count - size, channel, :]
             return np.concatenate((head, tail))
 
+    def snapshot(self, count, channel=0):
+        """최신 샘플과 그 위치. -> (iq, first_index, contiguous, stream_id)
+
+        iq: int16 (n, 2), n <= count. first_index: iq[0]의 스트림 안 번호(START 뒤 first_sample 기준).
+        구간 끝에서 거꾸로 센 값이라 contiguous가 False이면 끊긴 지점 앞쪽의 번호는 맞지 않는다.
+        contiguous: 구간 안에 손실, 뒤로 간 first_sample, 새 스트림 시작이 없으면 True.
+        stream_id: START에 성공할 때마다 1씩 늘어나는 번호(처음 0, 첫 스트림 1).
+        """
+        if not 0 <= channel < self.num_ch:
+            raise ValueError("channel {}이 범위를 벗어났습니다(받는 채널 {}개)".format(channel, self.num_ch))
+        size = self._ring.shape[0]
+        with self._lock:
+            count = min(int(count), self._stored)
+            begin = (self._write - count) % size
+            if begin + count <= size:
+                iq = self._ring[begin:begin + count, channel, :].copy()
+            else:
+                iq = np.concatenate((self._ring[begin:, channel, :],
+                                     self._ring[:begin + count - size, channel, :]))
+            contiguous = self._written - count >= self._segment
+            return iq, self._end_index - count, contiguous, self._stats["stream_id"]
+
     def stats(self):
-        """누적 통계의 복사본. time은 읽은 시각(time.monotonic)이다."""
+        """누적 통계의 복사본. time은 읽은 시각(time.monotonic)이다.
+
+        idle_s: 수신 중일 때 마지막 DATA 뒤 지난 시간(초). 그 밖에는 0.
+        config: 보낸(수신 중이면 보드가 받아들인) 수신 설정.
+        """
+        now = time.monotonic()
         with self._lock:
             out = dict(self._stats)
-        out["time"] = time.monotonic()
+            last = self._last_data
+        out["time"] = now
+        out["idle_s"] = now - last if (last is not None and out["state"] == RECEIVING) else 0.0
+        out["config"] = dict(self.config)
         return out
 
     # ---- 수신 스레드 -------------------------------------------------------------
@@ -155,21 +206,45 @@ class IcdClient(object):
                 finished = True          # 설정 거부 또는 보드가 전송을 끝냄: 다시 접속하지 않는다
             except _Abort:
                 pass
+            except _StopNoAck as end:
+                self._stop_end = (STOPPED_NO_ACK, str(end))
             except sdrp.ProtocolError as error:
                 self._count("format_errors")
-                self._set(DISCONNECTED, "형식 오류: {}".format(error))
+                self._lost_link("형식 오류: {}".format(error))
             except (OSError, EOFError) as error:
                 # socket.timeout과 ConnectionError는 OSError에 속한다.
                 self._count("link_errors")
-                self._set(DISCONNECTED, "{}: {}".format(type(error).__name__, error))
+                self._lost_link("{}: {}".format(type(error).__name__, error))
             finally:
                 self._close_socket()
             if finished or self._stop.is_set():
                 break
             self._stop.wait(self.RECONNECT_S)
         with self._lock:
-            if self._stats["state"] not in (REJECTED, STOPPED):
+            self._last_data = None
+            state = self._stats["state"]
+            if state == REJECTED or (state == STOPPED and not self._stop.is_set()):
+                pass                     # 거부 이유, 보드가 끝낸 사실을 그대로 둔다
+            elif self._stop.is_set():
+                if self._stop_end is not None:
+                    self._stats["state"], self._stats["detail"] = self._stop_end
+                else:
+                    self._stats["state"] = STOPPED      # STOP을 보내기 전에 멈춤(접속 중, 설정 중, 다시 접속 대기)
+                    self._stats["detail"] = ""
+            else:
                 self._stats["state"] = CLOSED
+
+    def _lost_link(self, detail):
+        """접속이 끝났다(예외). 수신하던 스트림이 끊겼으면 미확인 구간으로 센다.
+
+        STOP을 보낸 뒤의 끝은 여기로 오지 않는다(_StopNoAck). 사용자가 끝낸 스트림이라 미확인 구간이 아니다.
+        """
+        with self._lock:
+            if self._stats["state"] == RECEIVING:
+                self._stats["unverified_gaps"] += 1
+            self._last_data = None
+            self._stats["state"] = LOST if self._ever_received else DISCONNECTED
+            self._stats["detail"] = detail
 
     def _close_socket(self):
         sock, self._sock = self._sock, None
@@ -181,7 +256,7 @@ class IcdClient(object):
 
     def _session(self):
         """접속 한 번. 설정이 거부되거나 보드가 전송을 끝내면 돌아오고, 그 밖의 끝은 예외로 알린다."""
-        self._set(DISCONNECTED, "접속 시도: {}:{}".format(self.host, self.port))
+        self._set(CONNECTING, "{}:{}".format(self.host, self.port))
         self._sock = socket.create_connection((self.host, self.port), self.CONNECT_TIMEOUT_S)
         self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._sock.settimeout(self.POLL_S)
@@ -204,9 +279,15 @@ class IcdClient(object):
                 sdrp.STATUS_NAME.get(status, "알 수 없는 오류"), status))
             return
 
-        self._set(RECEIVING)
         with self._lock:
+            self._stats["state"] = RECEIVING
+            self._stats["detail"] = ""
             self._stats["stream_samples"] = 0
+            self._stats["stream_id"] += 1
+            self._segment = self._written    # 새 스트림: 앞 스트림과 이어지지 않는다
+            self._end_index = 0
+            self._last_data = time.monotonic()
+            self._ever_received = True
         expected_first = 0           # first_sample은 START마다 0부터다
         deadline = None
         while True:
@@ -217,21 +298,44 @@ class IcdClient(object):
                 deadline = time.monotonic() + self.STOP_TIMEOUT_S
             try:
                 msg_type, length = self._recv_msg(self.max_payload, deadline, self.IDLE_TIMEOUT_S)
-            except _StopRequested:
-                continue             # 정지 요청이 들어왔다. STOP을 보내러 간다
-            if msg_type == sdrp.T_DATA:
-                expected_first = self._on_data(length, expected_first, discard=self._stop_sent)
-            elif msg_type == sdrp.T_ACK:
+                if msg_type == sdrp.T_DATA:
+                    expected_first = self._on_data(length, expected_first, discard=self._stop_sent)
+                    continue
+                if msg_type != sdrp.T_ACK:
+                    raise sdrp.ProtocolError("예상하지 않은 메시지 종류 0x{:02X}".format(msg_type))
                 cmd_type, status = sdrp.unpack_ack(bytes(self._view[16:16 + length]))
-                if cmd_type != sdrp.T_STOP or status != sdrp.ST_OK:
+                # ACK(STOP)만 받는다. STOP을 보내기 전(보드가 전송을 끝냄)에는 status 0만 받는다.
+                if cmd_type != sdrp.T_STOP or (status != sdrp.ST_OK and not self._stop_sent):
                     raise sdrp.ProtocolError(
                         "예상하지 않은 ACK: cmd_type 0x{:02X}, status {}".format(cmd_type, status))
+            except _StopRequested:
+                continue             # 정지 요청이 들어왔다. STOP을 보내러 간다
+            except (OSError, EOFError) as error:
                 if self._stop_sent:
-                    raise _Abort()   # 요청한 정지가 끝났다
+                    raise _StopNoAck(self._stop_failure(error))
+                raise
+            except sdrp.ProtocolError as error:
+                if self._stop_sent:
+                    self._count("format_errors")     # 형식 오류로 세지만 미확인 구간으로는 세지 않는다
+                    raise _StopNoAck("STOP 뒤 형식 오류: {}".format(error))
+                raise
+            if not self._stop_sent:
                 self._set(STOPPED, "보드가 전송을 끝냄")
                 return
-            else:
-                raise sdrp.ProtocolError("예상하지 않은 메시지 종류 0x{:02X}".format(msg_type))
+            if status == sdrp.ST_OK:
+                self._stop_end = (STOPPED, "ACK(STOP) 받음")
+            else:                    # ICD가 정하지 않은 경우(docs/interface.md "팀에 확인할 것" 6). 오류를 보인다
+                self._stop_end = (STOPPED, "ACK(STOP) 받음, status {} ({})".format(
+                    sdrp.STATUS_NAME.get(status, "알 수 없는 오류"), status))
+            raise _Abort()           # 요청한 정지가 끝났다
+
+    def _stop_failure(self, error):
+        """STOP을 보낸 뒤 ACK(STOP)을 받기 전에 연결이 끝난 이유."""
+        if isinstance(error, socket.timeout):
+            return "{:.0f}초 안에 ACK(STOP)이 오지 않아 연결을 닫음".format(self.STOP_TIMEOUT_S)
+        if isinstance(error, EOFError):
+            return "ACK(STOP) 없이 보드가 연결을 닫음"
+        return "ACK(STOP)을 받기 전에 연결이 끊김: {}: {}".format(type(error).__name__, error)
 
     def _send(self, msg_type, payload=b""):
         self._sock.settimeout(self.ACK_TIMEOUT_S)
@@ -308,6 +412,7 @@ class IcdClient(object):
         if discard:
             return first_sample + n      # STOP 뒤에 도착한 DATA는 버린다
         lost = first_sample - expected_first
+        now = time.monotonic()
         samples = np.frombuffer(self._buf, dtype="<i2", count=n * num_ch * 2, offset=32)
         samples = samples.reshape(n, num_ch, 2)
         size = self._ring.shape[0]
@@ -315,6 +420,8 @@ class IcdClient(object):
             samples = samples[n - size:]
         kept = samples.shape[0]
         with self._lock:
+            if lost != 0:
+                self._segment = self._written    # 끊긴 지점부터 새 구간
             end = self._write + kept
             if end <= size:
                 self._ring[self._write:end] = samples
@@ -324,6 +431,11 @@ class IcdClient(object):
                 self._ring[:end - size] = samples[split:]
             self._write = end % size
             self._stored = min(size, self._stored + kept)
+            if n > kept:
+                self._segment = max(self._segment, self._written)   # 버퍼보다 큰 블록의 앞부분은 버렸다
+            self._written += kept
+            self._end_index = first_sample + n
+            self._last_data = now
             stats = self._stats
             stats["samples"] += n
             stats["stream_samples"] += n
