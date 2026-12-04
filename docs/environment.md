@@ -8,9 +8,11 @@
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
 | 운영체제 | Windows 11 Pro (빌드 26200) | 2026-12-04, `ver` |
-| MATLAB | R2026b Update 1 (26.2.0.3433840). 라이선스로는 모든 툴박스를 쓸 수 있다(사용자). 다른 것을 설치하면 `ver`로 확인하고 이 줄을 고친다 | 2026-12-04, `ver`(사용자가 실행) |
-| MATLAB 툴박스 | Simulink. 통신·신호: Communications, DSP System, Signal Processing, 5G, LTE, Satellite Communications, Phased Array System, Radar, Wireless Testbench. RF: RF Toolbox, RF Blockset, RF PCB, Antenna. 코드 생성: MATLAB Coder, GPU Coder, Fixed-Point Designer. FPGA: HDL Coder, HDL Verifier, DSP HDL, Wireless HDL, SoC Blockset. 그 밖: Parallel Computing, Optimization, Statistics and Machine Learning, Instrument Control, MATLAB Copilot, Simulink Copilot | 2026-12-04, `ver`(사용자가 실행) |
-| MATLAB에 없는 것 | MATLAB Compiler, Deep Learning Toolbox, Embedded Coder. 하드웨어 지원 패키지(ADALM-Pluto, NVIDIA Jetson 등)도 `ver` 목록에 없다 | 2026-12-04, `ver`(사용자가 실행) |
+| MATLAB | R2026b Update 1 (26.2.0.3433840). 라이선스로는 모든 툴박스를 쓸 수 있다(사용자). 다른 것을 설치하면 `ver`로 확인하고 이 줄을 고친다 | 2026-12-05, `version` |
+| MATLAB 툴박스 (39개) | Simulink. 통신·신호: Communications, DSP System, Signal Processing, Wavelet, 5G, LTE, WLAN, Satellite Communications, Phased Array System, Radar, Sensor Fusion and Tracking, Wireless Testbench. RF: RF Toolbox, RF Blockset, RF PCB, Antenna, Mapping. 코드 생성: MATLAB Coder, Simulink Coder, Embedded Coder, GPU Coder, Fixed-Point Designer. FPGA: HDL Coder, HDL Verifier, DSP HDL, Wireless HDL, SoC Blockset, Deep Learning HDL. 학습·분석: Deep Learning, Statistics and Machine Learning, Text Analytics, Control System, Optimization, Parallel Computing. 그 밖: Instrument Control, MATLAB Copilot, Simulink Copilot | 2026-12-05, `ver` |
+| MATLAB 지원 패키지 (9개) | ADALM-Pluto(Communications Toolbox용) 26.2.3, NVIDIA Jetson and NVIDIA DRIVE(MATLAB Coder용), GPU Coder Interface for Deep Learning, MATLAB Coder Interface for Deep Learning, Deep Learning Toolbox Converter for ONNX, Converter for PyTorch, SoC Blockset의 AMD FPGA and SoC 26.2.4, Text Analytics 모델 BERT-Base, all-MiniLM-L6-v2 26.2.3. 위치는 `C:\ProgramData\MATLAB\SupportPackages\R2026b`. Pluto·Jetson의 Hardware Setup(보드 펌웨어, 젯슨 쪽 설치)은 실행하지 않았다 | 2026-12-05, `matlabshared.supportpkg.getInstalled` |
+| MATLAB에 없는 것 | MATLAB Compiler. ADI Transceiver Toolbox v25.2.1(R2025b용 `.mltbx`)은 R2026b의 설치에서 실패했다("Package installation failed", 패키지 안의 `.git`을 찾지 못함) | 2026-12-05, `matlab.addons.install` |
+| MATLAB 설치 방법 | 툴박스와 지원 패키지는 `mpm install`로 넣을 수 있고 관리자 권한 없이 파일은 설치된다. 다만 마지막 단계(`registerWithOS.exe`)가 관리자 권한을 요구해 실패하고 MATLAB 경로가 갱신되지 않는다. 그때는 MATLAB에서 `restoredefaultpath`에 지원 패키지 루트의 `toolbox/local/path/*.phl`에 적힌 폴더를 더한 뒤 `savepath`로 저장한다(2026-12-05에 이렇게 함). 관리자 PowerShell에서 `mpm`을 실행하면 이 문제가 없을 것으로 보이나 시험하지 않았다 | 2026-12-05, `mpm` 설치 기록 |
 | Python | 3.12.10, numpy 2.5.2 | 2026-12-04, `python --version` |
 | WSL | Ubuntu 18.04 배포판에 Python 3.6.9 (젯슨과 같은 문법 확인용) | 2026-12-04, `wsl -d Ubuntu-18.04 -- python3 --version` |
 
@@ -36,9 +38,10 @@
 | 방식 | USB 네트워크(젯슨의 USB 장치 모드) | 2026-12-03 |
 | 주소 | PC 192.168.55.100(고정으로 설정), 젯슨 192.168.55.1 | 2026-12-03, `Get-NetIPAddress`, SSH |
 | SSH | 키 로그인. 비밀번호 없이 접속됨 | 2026-12-03 |
-| 시각 | 젯슨이 PC의 시간 서버(NTP)에 맞춤. 다시 켠 직후에는 PC보다 약 2시간 늦었고, 켠 지 약 7–14분 사이에 맞춰졌다(한 번 관찰). 다시 켠 직후의 젯슨 기록 시각은 믿지 않는다 | 2026-12-03, 2026-12-04 |
+| 시각 | 젯슨이 PC의 시간 서버(NTP)에 맞춤. 다시 켠 직후에는 PC보다 약 2시간 늦었고, 켠 지 약 7–14분 사이에 맞춰졌다(한 번 관찰). 2026-12-05에 다시 켰을 때는 직후 약 20분 늦었고, 켠 지 5분 안에 사용자 명령 없이 맞춰졌다. 다시 켠 직후의 젯슨 기록 시각은 믿지 않는다 | 2026-12-03, 2026-12-04, 2026-12-05 |
 | 다시 켠 뒤 | PC에 USB 네트워크(192.168.55.1)가 보이기까지 몇 분 걸렸다(정확한 시간은 재지 않음) | 2026-12-04 |
 | USB를 다시 연결한 뒤의 시각 | 젯슨이 켜진 채 USB 연결이 끊겼다가 다시 연결됐을 때, 켠 지 54분이 지나도 시각이 맞춰지지 않았다. 젯슨은 PC보다 약 8시간 50분 늦었고(22:29 PC 기준), `systemd-timesyncd`는 "Idle" 상태였다. 같은 때 젯슨에서 PC 시간 서버(192.168.55.100:123)에 직접 물으면 응답이 왔다. 사용자가 `sudo systemctl restart systemd-timesyncd`를 실행하자 1분 안에 동기화됐다(22:33). 한 번 관찰. USB를 다시 연결했으면 측정 전에 `/jetson-preflight`로 시각을 확인하고, 맞지 않으면 이 명령을 사용자가 실행한다 | 2026-12-04, `timedatectl`, `systemctl status systemd-timesyncd`, 젯슨에서 Python으로 NTP 질의 |
+| USB를 뺐다 꽂은 뒤의 PC 어댑터 | 젯슨이 켜진 채 전송 중에 USB가 빠졌다가 다시 꽂혔을 때, PC의 RNDIS 어댑터(192.168.55.100을 고정으로 둔 "Remote NDIS Compatible Device")가 시작하지 못했다(장치 관리자 코드 10, 상태 0xC0000001). 같은 USB 장치의 NCM 어댑터("UsbNcm Host Device")는 켜졌으나 자동 주소(169.254.x)만 받아 젯슨과 통신하지 못했고, 직렬(COM5)·저장 장치 기능은 정상이었다. 10초 기다렸다 다시 꽂아도 같았다(그때 RNDIS가 잠깐 시작했다가 7초 뒤 장치가 한 번 더 연결되며 다시 실패). 젯슨을 다시 켜자 RNDIS가 시작하고 연결됐다. 한 번 관찰. 이렇게 되면 PowerShell의 `Get-PnpDevice -FriendlyName 'Remote NDIS Compatible Device'`로 상태를 보고, 다시 꽂아도 안 되면 젯슨을 다시 켠다. 관리자 권한으로 RNDIS 장치만 다시 시작하는 방법은 시험하지 않았다 | 2026-12-04 23:44–2026-12-05 00:01, `Get-PnpDevice`, `Get-PnpDeviceProperty`, `Get-NetIPAddress` |
 | 처리량 | PC → 젯슨 TCP로 초당 32.6 MB(30초 평균. 1초 구간 29.8–33.2 MB, n = 30). PC의 Python 모의 보드가 보내고 젯슨의 Python 수신 스레드가 받은 값이며, 어느 쪽이 한계인지는 가리지 않았다 | 2026-12-04, `stream-skeleton`의 `measurements.md` M1 |
 | PC로 들어오는 접속 | 방화벽 규칙 "SDRP 5000 (Jetson USB)"가 있다(사용자가 추가). 젯슨(192.168.55.1)에서 오는 TCP 5000만 허용한다. 규칙이 없을 때는 젯슨의 접속이 응답 없이 4초 뒤 시간 초과됐다 | 2026-12-04 |
 | 유선 랜 | 평소에는 쓰지 않는다. 인터넷이 필요할 때 사용자가 젯슨의 유선 포트를 공용망에 연결하면 DHCP로 공인 IP를 받아 인터넷이 된다(2026-12-04 관찰: ping·DNS 됨, 링크 100 Mb/s, PC와 다른 망이라 PC ↔ 젯슨 통신은 그대로 USB). 연결해 둔 동안에는 SSH(22)가 모든 주소에서 열려 있고, 비밀번호 로그인이 기본값(허용)이다. 공인 IP 주소는 기록하지 않는다 | 2026-12-04, `ip addr`, `ethtool eth0`, `/etc/ssh/sshd_config` |
