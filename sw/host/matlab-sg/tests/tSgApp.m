@@ -1,0 +1,721 @@
+classdef tSgApp < matlab.uitest.TestCase
+    % SgApp(SG 화면) 시험. 창을 띄우고(matlab.uitest) 칸 입력, 원격 변경, 흐리게, 상태 글자, 주소·포트,
+    % timer 오류 처리, 알림, 닫기, RF 켜기/끄기의 DATA, 무응답 닫기, 밀림 줄을 확인한다(sg-app 설계 3.3 "단위 시험").
+    % PC 안(127.0.0.1), 포트 5100–5199. 접속과 명령은 같은 MATLAB의 tcpclient나 RawClient(.NET 소켓,
+    % tests/helpers)로 보낸다. tcpclient는 읽지 않아도 MATLAB 안에 받아 두어 TCP가 멈추지 않으므로, 받는 쪽이 멈추는
+    % 시험(무응답 닫기, 밀림 줄)과 받은 DATA를 보는 시험은 RawClient를 쓴다. 밀림 뒤 무손실과 바로 다시 접속은
+    % tVirtualBoard에서 시험한다.
+
+    properties (TestParameter)
+        % 숫자 칸 7개: 그 칸을 쓰는 신호 종류, 경계값, 바로 바깥 값
+        NumberCase = struct( ...
+            "LevelDbfs", struct("Name", "LevelDbfs", "Waveform", "cw", "Low", -90, "High", 0, "Below", -90.1, "Above", 0.1), ...
+            "SymbolRate", struct("Name", "SymbolRate", "Waveform", "digital", "Low", 1000, "High", 1e6, "Below", 999, "Above", 1000001), ...
+            "Rolloff", struct("Name", "Rolloff", "Waveform", "digital", "Low", 0.1, "High", 1, "Below", 0.09, "Above", 1.01), ...
+            "ModFreqHz", struct("Name", "ModFreqHz", "Waveform", "am", "Low", 1, "High", 1e5, "Below", 0, "Above", 100001), ...
+            "AmDepthPercent", struct("Name", "AmDepthPercent", "Waveform", "am", "Low", 0, "High", 100, "Below", -1, "Above", 101), ...
+            "FmDeviationHz", struct("Name", "FmDeviationHz", "Waveform", "fm", "Low", 1, "High", 1e5, "Below", 0, "Above", 100001), ...
+            "SnrDb", struct("Name", "SnrDb", "Waveform", "cw", "Low", -20, "High", 60, "Below", -20.1, "Above", 60.1))
+        % 신호 종류별로 흐리게 할 칸(설계 3.1 "화면 구성")
+        WaveformCase = struct( ...
+            "cw", struct("Label", "CW", "Value", "cw", ...
+                "Dimmed", ["Modulation", "SymbolRate", "Rolloff", "ModFreqHz", "AmDepthPercent", "FmDeviationHz"]), ...
+            "digital", struct("Label", "디지털 변조", "Value", "digital", ...
+                "Dimmed", ["ModFreqHz", "AmDepthPercent", "FmDeviationHz"]), ...
+            "am", struct("Label", "AM", "Value", "am", ...
+                "Dimmed", ["Modulation", "SymbolRate", "Rolloff", "FmDeviationHz"]), ...
+            "fm", struct("Label", "FM", "Value", "fm", ...
+                "Dimmed", ["Modulation", "SymbolRate", "Rolloff", "AmDepthPercent"]), ...
+            "noise", struct("Label", "잡음만", "Value", "noise", ...
+                "Dimmed", ["Modulation", "SymbolRate", "Rolloff", "ModFreqHz", "AmDepthPercent", "FmDeviationHz", ...
+                "NoiseOn", "SnrDb"]))
+    end
+
+    properties (Constant)
+        FieldNames = ["RfOn", "Waveform", "RfHz", "LevelDbfs", "Modulation", "SymbolRate", "Rolloff", ...
+            "ModFreqHz", "AmDepthPercent", "FmDeviationHz", "NoiseOn", "SnrDb"]
+    end
+
+    methods (TestClassSetup)
+        function setup(tc)
+            here = fileparts(mfilename('fullpath'));
+            tc.applyFixture(matlab.unittest.fixtures.PathFixture(fileparts(here)));
+            tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "helpers")));   % FailingSignalSource
+        end
+    end
+
+    methods (Test)
+        %% 칸 입력 (FR-10)
+        function numberFieldLimits(tc, NumberCase)
+            % 경계값은 받고, 바로 바깥 값은 칸을 되돌리고 이유(항목, 범위, 넣은 값)를 보이며 설정을 그대로 둔다.
+            p = NumberCase;
+            [app, c] = tc.openApp();
+            app.Settings.Waveform = p.Waveform;         % 그 칸을 쓰는 신호 종류(흐린 칸에는 넣을 수 없다)
+            field = c.(p.Name);
+            limit = SgSettings.Limits.(p.Name);
+            tc.type(field, p.Low);
+            tc.verifyEqual(app.Settings.(p.Name), p.Low);
+            tc.verifyEqual(field.Value, p.Low);
+            tc.type(field, p.High);
+            tc.verifyEqual(app.Settings.(p.Name), p.High);
+            tc.verifyEqual(field.Value, p.High);
+            for bad = [p.Below, p.Above]
+                tc.type(field, bad);
+                tc.verifyEqual(app.Settings.(p.Name), p.High, "설정은 그대로");
+                tc.verifyEqual(field.Value, p.High, "칸을 이전 값으로 되돌림");
+                s = app.statusSnapshot();
+                tc.verifyEqual(s.InputError, sprintf("%s: %s–%s %s 범위만 받습니다(넣은 값: %s)", ...
+                    limit.label, string(limit.min), string(limit.max), limit.unit, mat2str(bad, 12)));
+                tc.verifyEqual(string(c.InputError.Text), s.InputError, "알림 칸에 보임");
+                tc.verifySubstring(s.Notes(end), "범위 밖 입력: " + s.InputError);
+            end
+            tc.verifyGreaterThan(c.InputError.FontColor(1), 2 * max(c.InputError.FontColor(2:3)), "빨간 글자");
+            tc.type(field, p.Low);
+            tc.verifyEqual(app.statusSnapshot().InputError, "", "다음에 받아들여진 값이 있으면 지움");
+            tc.verifyEqual(string(c.InputError.Text), "");
+        end
+
+        function rfFrequencyField(tc)
+            % RF 주파수 칸은 MHz로 받는다. 1 Hz 아래 자리, 범위 밖, 숫자가 아닌 글자는 되돌린다.
+            [app, c] = tc.openApp();
+            tc.type(c.RfHz, "70");
+            tc.verifyEqual(app.Settings.RfHz, 70e6);
+            tc.type(c.RfHz, "6000");
+            tc.verifyEqual(app.Settings.RfHz, 6e9);
+            tc.verifyEqual(string(c.RfHz.Value), "6000");
+            range = "RF 주파수: 70000000–6000000000 Hz 범위만 받습니다";
+            bad = ["69.999999", "6000.000001", "915.0000005", "915,1"];
+            reasons = [range + "(넣은 값: 69999999)", range + "(넣은 값: 6000000001)", ...
+                "RF 주파수: 정수 Hz만 받습니다(넣은 값: 915000000.5)", "RF 주파수: 실수 하나여야 합니다(넣은 값: NaN)"];
+            for k = 1:numel(bad)
+                tc.type(c.RfHz, bad(k));
+                tc.verifyEqual(app.Settings.RfHz, 6e9, "설정은 그대로: " + bad(k));
+                tc.verifyEqual(string(c.RfHz.Value), "6000", "칸을 되돌림: " + bad(k));
+                tc.verifyEqual(app.statusSnapshot().InputError, reasons(k), "이유: " + bad(k));
+            end
+            tc.type(c.RfHz, "915.10");
+            tc.verifyEqual(app.Settings.RfHz, 915100000);
+            tc.verifyEqual(string(c.RfHz.Value), "915.1", "받아들인 값으로 다시 씀");
+            tc.verifyEqual(app.statusSnapshot().InputError, "");
+        end
+
+        function choicesAndSwitches(tc)
+            % 나머지 칸 4개: RF 켜기/끄기, 신호 종류, 변조 방식, 잡음 더하기.
+            [app, c] = tc.openApp();
+            tc.verifyFalse(app.Settings.RfOn, "RF 출력은 꺼진 채 시작");
+            tc.verifyEqual(string(c.RfOn.Text), "RF OFF");
+            tc.press(c.RfOn);
+            tc.verifyTrue(app.Settings.RfOn);
+            tc.verifyEqual(string(c.RfOn.Text), "RF ON");
+            color = c.RfOn.BackgroundColor;
+            tc.verifyGreaterThan(color(2), max(color([1 3])) + 0.2, "켜짐은 초록");
+            tc.press(c.RfOn);
+            tc.verifyFalse(app.Settings.RfOn);
+            tc.verifyEqual(string(c.RfOn.Text), "RF OFF");
+            color = c.RfOn.BackgroundColor;
+            tc.verifyLessThan(max(color) - min(color), 0.05, "꺼짐은 회색");
+
+            labels = ["CW", "디지털 변조", "AM", "FM", "잡음만"];
+            for k = numel(labels):-1:1                  % 기본값(CW)과 다른 것부터
+                tc.choose(c.Waveform, labels(k));
+                tc.verifyEqual(app.Settings.Waveform, SgSettings.Waveforms(k), labels(k));
+            end
+            tc.choose(c.Waveform, "디지털 변조");
+            labels = ["BPSK", "QPSK", "8PSK", "16QAM", "64QAM"];
+            for k = numel(labels):-1:1                  % 기본값(QPSK)과 다른 것부터
+                tc.choose(c.Modulation, labels(k));
+                tc.verifyEqual(app.Settings.Modulation, SgSettings.Modulations(k), labels(k));
+            end
+            tc.press(c.NoiseOn);
+            tc.verifyTrue(app.Settings.NoiseOn);
+            tc.verifyEqual(string(c.NoiseOn.Text), "켬");
+            tc.press(c.NoiseOn);
+            tc.verifyFalse(app.Settings.NoiseOn);
+            tc.verifyEqual(string(c.NoiseOn.Text), "끔");
+        end
+
+        function acceptedValuesAreWrittenBackRounded(tc)
+            % 받아들인 값은 반올림된 값으로 칸에 다시 쓴다(값이 그대로여서 Changed가 없을 때도).
+            [app, c] = tc.openApp();
+            tc.type(c.LevelDbfs, -10.04);
+            tc.verifyEqual(app.Settings.LevelDbfs, -10);
+            tc.verifyEqual(c.LevelDbfs.Value, -10);
+            tc.type(c.LevelDbfs, -20.06);
+            tc.verifyEqual(app.Settings.LevelDbfs, -20.1);
+            tc.verifyEqual(c.LevelDbfs.Value, -20.1);
+            app.Settings.Waveform = "digital";
+            tc.type(c.Rolloff, 0.354);
+            tc.verifyEqual(app.Settings.Rolloff, 0.35);
+            tc.verifyEqual(c.Rolloff.Value, 0.35);
+            app.Settings.Waveform = "am";
+            tc.type(c.AmDepthPercent, 50.4);
+            tc.verifyEqual(app.Settings.AmDepthPercent, 50);
+            tc.verifyEqual(c.AmDepthPercent.Value, 50);
+        end
+
+        function remoteChangesShowOnScreen(tc)
+            % 명령 창이나 원격 명령이 SgSettings를 바꿔도 화면이 따라온다(Changed 듣기).
+            [app, c] = tc.openApp();
+            app.Settings.RfHz = 70000001;
+            app.Settings.LevelDbfs = -20.5;
+            app.Settings.Waveform = "fm";
+            app.Settings.FmDeviationHz = 2500;
+            app.Settings.ModFreqHz = 300;
+            app.Settings.Modulation = "16qam";
+            app.Settings.RfOn = true;
+            app.Settings.NoiseOn = true;
+            app.Settings.SnrDb = 12.5;
+            tc.verifyEqual(string(c.RfHz.Value), "70.000001");
+            tc.verifyEqual(c.LevelDbfs.Value, -20.5);
+            tc.verifyEqual(string(c.Waveform.Value), "fm");
+            tc.verifyEqual(c.FmDeviationHz.Value, 2500);
+            tc.verifyEqual(c.ModFreqHz.Value, 300);
+            tc.verifyEqual(string(c.Modulation.Value), "16qam");
+            tc.verifyTrue(c.RfOn.Value);
+            tc.verifyEqual(string(c.RfOn.Text), "RF ON");
+            tc.verifyTrue(c.NoiseOn.Value);
+            tc.verifyEqual(string(c.NoiseOn.Text), "켬");
+            tc.verifyEqual(c.SnrDb.Value, 12.5);
+            tc.verifyEqual(c.Modulation.Enable, matlab.lang.OnOffSwitchState.off, "FM에서는 변조 방식을 흐리게");
+            tc.verifyEqual(c.FmDeviationHz.Enable, matlab.lang.OnOffSwitchState.on);
+            tc.verifyEqual(app.statusSnapshot().Rf, "켜짐");
+        end
+
+        function unusedFieldsAreDimmed(tc, WaveformCase)
+            [app, c] = tc.openApp();
+            if WaveformCase.Value == "cw"
+                tc.choose(c.Waveform, "AM");            % 기본값이 CW라 다른 것을 골랐다가 돌아온다
+            end
+            tc.choose(c.Waveform, WaveformCase.Label);
+            tc.verifyEqual(app.Settings.Waveform, WaveformCase.Value);
+            for name = tc.FieldNames
+                expected = matlab.lang.OnOffSwitchState(~ismember(name, WaveformCase.Dimmed));
+                tc.verifyEqual(c.(name).Enable, expected, name);
+            end
+        end
+
+        %% 상태 글자 (FR-12)
+        function statusWithoutConnection(tc)
+            [app, c] = tc.openApp();
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.State, "대기");
+            tc.verifyEqual(string(c.State.Text), "대기");
+            tc.verifyTrue(s.PortOpen);
+            tc.verifyEqual(s.Rf, "꺼짐");
+            tc.verifyEqual([s.Clip, s.OutOfBand, s.RateMismatch], repmat("수신 설정 없음", 1, 3));
+            tc.verifyEqual(string({c.Clip.Text, c.OutOfBand.Text, c.Mismatch.Text}), repmat("수신 설정 없음", 1, 3));
+            tc.verifyEqual([s.RateText, s.Rate10Text], ["-", "10초 평균 -"]);
+            tc.verifyEmpty(s.Config);
+            tc.verifyEqual(tc.configLabels(c), repmat("없음", 1, 6));
+            tc.verifyEqual(tc.addressLocks(c), repmat(matlab.lang.OnOffSwitchState.on, 1, 3));
+            tc.verifyEqual([s.Peer, string(c.Peer.Text)], ["", ""], "연결이 없으면 접속한 쪽은 비움");
+            tc.verifyEqual([s.Lag, s.LagMaxText], ["-", ""]);
+            tc.verifyTrue(isnan(s.LagSeconds));
+            app.Settings.RfOn = true;
+            tc.verifyEqual(app.statusSnapshot().Rf, "켜짐");
+            tc.verifyEqual(string(c.Rf.Text), "켜짐");
+        end
+
+        function statusFollowsConnection(tc)
+            % 연결 상태 4가지, 주소 칸 잠금, START 전후의 수신 설정과 경고 3가지(대역 밖, 심볼률 불일치, 클리핑).
+            [app, c] = tc.openApp();
+            client = tc.connect(app);
+            tc.verifyEqual(string(c.State.Text), "연결됨(설정 전)");
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.Peer, app.Board.Peer);
+            tc.verifyTrue(startsWith(s.Peer, "127.0.0.1:"), "접속한 쪽 주소:포트");
+            tc.verifyEqual(string(c.Peer.Text), s.Peer);
+            tc.verifyEqual(tc.addressLocks(c), repmat(matlab.lang.OnOffSwitchState.off, 1, 3), "연결 중에는 잠금");
+            tc.verifyError(@() app.reopen("127.0.0.1", app.Port), "SgApp:busy");
+
+            tc.send(client, sdrp.Type.Config, 0, tc.configPayload());
+            tc.verifyAckFrom(client, sdrp.Type.Config);
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().State == "연결됨", 3));
+            s = app.statusSnapshot();
+            tc.verifyEqual(string(c.State.Text), "연결됨");
+            tc.verifyEmpty(s.Config, "START 전이면 수신 설정은 없음");
+            tc.verifyEqual(tc.configLabels(c), repmat("없음", 1, 6));
+            tc.verifyEqual([s.Clip, s.OutOfBand, s.RateMismatch], repmat("수신 설정 없음", 1, 3));
+
+            app.Settings.RfOn = true;
+            app.Settings.RfHz = 916e6;                  % 중심 915 MHz, 대역 ± 125 kHz의 밖
+            tc.send(client, sdrp.Type.Start, 1, typecast(uint32(0), 'uint8'));
+            tc.verifyAckFrom(client, sdrp.Type.Start);
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().State == "전송 중", 3));
+            s = app.statusSnapshot();
+            tc.verifyEqual(string(c.State.Text), "전송 중");
+            tc.verifyEqual(s.Config, app.Board.Config);
+            tc.verifyEqual(tc.configLabels(c), ["915.000000 MHz", "250,000 S/s", "RX1", "0.200 MHz", "manual 0 dB", "1,000"]);
+            tc.verifyEqual(s.Rf, "켜짐(출력 0: 대역 밖)");
+            tc.verifyEqual(s.OutOfBand, "수신 대역 밖: RF − 중심 = +1.000 MHz, 대역 ± 0.125 MHz");
+            tc.verifyEqual(string(c.OutOfBand.Text), s.OutOfBand);
+            tc.verifyEqual([s.RateMismatch, s.Clip], ["", ""]);
+            tc.verifyEqual(s.Lag, "", "tcpclient는 모두 받아 두므로 밀림이 없음");
+            tc.verifyTrue(startsWith(s.LagMaxText, "가장 크게 밀린 값 "));
+            tc.verifyFalse(isnan(s.LagSeconds));
+
+            app.Settings.RfHz = 915.1e6;                % 대역 안. 250 kS/s / 100 ksym/s = 2.5
+            app.Settings.Waveform = "digital";
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().RateMismatch ~= "", 3));
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.RateMismatch, "심볼률 불일치: 샘플률 / 심볼률 = 2.50(2 이상의 정수여야 함)");
+            tc.verifyEqual(string(c.Mismatch.Text), s.RateMismatch);
+            tc.verifyEqual(s.Rf, "켜짐(출력 0: 심볼률 불일치)");
+            tc.verifyEqual(s.OutOfBand, "");
+
+            app.Settings.SymbolRate = 50000;            % sps 5
+            app.Settings.Modulation = "16qam";
+            app.Settings.LevelDbfs = 0;                 % 16QAM 0 dBFS는 봉우리가 잘린다(FR-06)
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().Clip == "클리핑", 3));
+            s = app.statusSnapshot();
+            tc.verifyEqual(string(c.Clip.Text), "클리핑");
+            tc.verifyEqual([s.Rf, s.RateMismatch], ["켜짐", ""]);
+            tc.verifyGreaterThan(s.ClippedTotal, 0);
+            tc.verifyEqual(s.ClipCountText, "누적 " + sgapp.formatCount(s.ClippedTotal) + " 샘플");
+
+            % 1초 넘게 보내면 전송 속도가 나온다(값의 정확도는 2차의 측정에서 본다)
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().RateText ~= "-", 3));
+            tc.verifyTrue(endsWith(app.statusSnapshot().RateText, " S/s"));
+
+            delete(client);
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().State == "대기", 3));
+            s = app.statusSnapshot();
+            tc.verifyEqual(tc.addressLocks(c), repmat(matlab.lang.OnOffSwitchState.on, 1, 3), "끊기면 풀림");
+            tc.verifyEqual([s.Clip, s.RateText, s.Lag, s.Peer], ["수신 설정 없음", "-", "-", ""]);
+            tc.verifyEqual(string(c.Peer.Text), "");
+            tc.verifyEmpty(s.Config);
+            notes = join(s.Notes, newline);
+            tc.verifySubstring(notes, "접속: 127.0.0.1");
+            tc.verifySubstring(notes, "CONFIG: fc 915000000 Hz, fs 250000 Hz, ch_mask 1, pkt_samples 1000");
+            tc.verifySubstring(notes, "START: n_blocks 0");
+            tc.verifySubstring(notes, "클라이언트가 연결을 끊음 (상태 streaming)");
+        end
+
+        %% 주소·포트 (FR-23, Q2)
+        function reopenOnAnotherPort(tc)
+            [app, c] = tc.openApp();
+            old = app.Port;
+            new = tc.freePort(old);
+            tc.type(c.Port, new);
+            tc.press(c.Reopen);
+            tc.verifyEqual(app.Port, new);
+            tc.verifyEqual(app.Board.Port, new);
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.State, "대기");
+            tc.verifySubstring(s.Notes(end), sprintf("포트를 열었습니다: 127.0.0.1:%d", new));
+            client = tc.connect(app);                   % 새 포트로 접속을 받는다
+            delete(client);
+            probe = holdPort("127.0.0.1", old);         % 앞 포트는 닫혔다(열 수 있음)
+            probe.Close();
+        end
+
+        function reopenFailureGoesBackToPreviousAddress(tc)
+            [app, c] = tc.openApp();
+            old = app.Port;
+            busy = tc.blockPort(old);
+            tc.type(c.Port, busy);                      % 사용 중인 포트
+            tc.press(c.Reopen);
+            tc.verifyEqual(app.Port, old);
+            tc.verifyEqual(c.Port.Value, old, "칸도 이전 값으로");
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.State, "대기");
+            tc.verifySubstring(s.Notes(end - 1), sprintf("포트 열기 실패(127.0.0.1:%d): ", busy));
+            tc.verifySubstring(s.Notes(end), sprintf("이전 주소로 다시 열었습니다: 127.0.0.1:%d", old));
+
+            tc.type(c.Address, "192.0.2.1");            % 이 PC에 없는 주소(문서용 주소 블록)
+            tc.press(c.Reopen);
+            tc.verifyEqual(app.BindAddress, "127.0.0.1");
+            tc.verifyEqual(string(c.Address.Value), "127.0.0.1", "칸도 이전 값으로");
+            s = app.statusSnapshot();
+            tc.verifySubstring(s.Notes(end - 1), sprintf("포트 열기 실패(192.0.2.1:%d): ", old));
+            tc.verifySubstring(s.Notes(end), sprintf("이전 주소로 다시 열었습니다: 127.0.0.1:%d", old));
+            client = tc.connect(app);                   % 이전 주소로 다시 열려 접속을 받는다
+            delete(client);
+        end
+
+        function firstOpenFailureStillShowsWindow(tc)
+            [port, blocker] = tc.blockPort([]);
+            app = SgApp("BindAddress", "127.0.0.1", "Port", port);
+            tc.addTeardown(@() app.close());
+            app.Verbose = false;
+            c = app.Controls;
+            tc.verifyTrue(isvalid(app.Figure), "창은 뜬다");
+            tc.verifyEmpty(app.Board);
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.State, "포트 열기 실패");
+            tc.verifyFalse(s.PortOpen);
+            tc.verifyEqual(string(c.State.Text), "포트 열기 실패");
+            tc.verifySubstring(s.Notes(end), sprintf("포트 열기 실패(127.0.0.1:%d): ", port));
+            tc.verifyEqual(tc.addressLocks(c), repmat(matlab.lang.OnOffSwitchState.on, 1, 3), "칸을 풀어 둠");
+            tc.press(c.Reopen);                         % 아직 사용 중: 이전 주소(같은 곳)도 실패
+            tc.verifyEqual(app.statusSnapshot().State, "포트 열기 실패");
+            tc.verifyEmpty(app.Board);
+            blocker.Close();
+            tc.press(c.Reopen);
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.State, "대기");
+            tc.verifyNotEmpty(app.Board);
+            tc.verifySubstring(s.Notes(end), sprintf("포트를 열었습니다: 127.0.0.1:%d", port));
+        end
+
+        %% 오류가 나도 계속
+        function timerContinuesAfterErrors(tc)
+            source = FailingSignalSource(SgSettings());
+            app = tc.openApp("Source", source);
+            tc.verifySameHandle(app.Settings, source.Settings);
+            client = tc.connect(app);
+            source.FailCount = 3;
+            tc.startStreaming(app, client);
+            tc.verifyTrue(tc.waitUntil(@() app.Board.Stats.streamSamples > 0, 5), "오류 뒤에도 timer가 돌아 샘플을 만든다");
+            s = app.statusSnapshot();
+            tc.verifyFalse(s.Halted);
+            tc.verifyEqual(s.State, "전송 중");
+            errors = s.Notes(contains(s.Notes, "번 연속)"));
+            tc.verifyEqual(numel(errors), 3);
+            for k = 1:numel(errors)
+                tc.verifySubstring(errors(k), sprintf("오류(%d번 연속): 시험용 신호원이 일부러 낸 오류", k));
+            end
+        end
+
+        function sameErrorTenTimesHaltsTimer(tc)
+            source = FailingSignalSource(SgSettings());
+            source.FailCount = Inf;
+            [app, c] = tc.openApp("Source", source);
+            client = tc.connect(app);
+            tc.startStreaming(app, client);
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().Halted, 5));
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.State, "멈춤: 오류");
+            tc.verifyEqual(string(c.State.Text), "멈춤: 오류");
+            errors = s.Notes(contains(s.Notes, "번 연속)"));
+            tc.verifyEqual(numel(errors), 10);
+            tc.verifySubstring(errors(end), "오류(10번 연속): 시험용 신호원이 일부러 낸 오류");
+            tc.verifySubstring(s.Notes(end), "같은 오류가 10번 이어져 timer를 멈춤");
+            pause(0.5);
+            tc.verifyEqual(app.statusSnapshot().Notes, s.Notes, "멈춘 뒤에는 오류가 더 쌓이지 않음");
+            tc.verifyTrue(isvalid(app.Figure), "창은 남김");
+        end
+
+        %% 알림, 닫기
+        function notesKeepNewestTwenty(tc)
+            [app, c] = tc.openApp();
+            for k = 1:22
+                tc.type(c.LevelDbfs, k);                % 모두 범위 밖(0 dBFS 넘음): 알림이 하나씩 생긴다
+            end
+            lines = string(c.Notes.Value);
+            tc.verifyEqual(numel(lines), 20);
+            tc.verifySubstring(lines(1), "(넣은 값: 22)", "새 알림이 위");
+            tc.verifySubstring(lines(end), "(넣은 값: 3)");
+            tc.verifyEqual(app.statusSnapshot().Notes, flipud(lines), "statusSnapshot은 오래된 것부터");
+        end
+
+        function closingWindowReleasesEverything(tc)
+            [app, ~] = tc.openApp();
+            port = app.Port;
+            fig = app.Figure;
+            close(fig);                                 % 창의 닫기 단추와 같다(CloseRequestFcn)
+            tc.verifyFalse(isvalid(fig));
+            tc.verifyEmpty(app.Figure);
+            tc.verifyEmpty(app.Board);
+            tc.verifyEmpty(timerfind("Name", "SgApp"));
+            probe = holdPort("127.0.0.1", port);        % 포트가 비었다
+            probe.Close();
+            app.close();                                % 다시 불러도 된다
+            tc.verifyError(@() app.statusSnapshot(), "SgApp:closed");
+            tc.verifyError(@() app.reopen("127.0.0.1", port), "SgApp:closed");
+        end
+
+        function closeMethodReleasesEverything(tc)
+            [app, ~] = tc.openApp();
+            port = app.Port;
+            fig = app.Figure;
+            app.close();
+            tc.verifyFalse(isvalid(fig));
+            tc.verifyEmpty(timerfind("Name", "SgApp"));
+            probe = holdPort("127.0.0.1", port);
+            probe.Close();
+        end
+
+        %% RF 켜기/끄기의 DATA (FR-11)
+        function rfSwitchZeroesDataAndKeepsCounting(tc)
+            % [RF] 버튼으로 끄면 받은 DATA가 0이 되고, 다시 켜면 신호가 돌아온다. 그동안에도 seq와 first_sample은
+            % 이어진다. 0이 아닌 DATA는 계속 켜 두었을 때와 같은 샘플이다(같은 설정의 SignalSource와 비교).
+            [app, c] = tc.openApp();
+            app.Settings.RfHz = 915.025e6;              % 중심 915 MHz, 대역 ± 125 kHz 안
+            tc.press(c.RfOn);
+            tc.assertTrue(app.Settings.RfOn);
+            raw = tc.connectRaw(app);
+            raw.KeepData = true;
+            tc.startRaw(app, raw);
+            got = tc.collect(raw, 0.6);
+            tc.press(c.RfOn);
+            tc.verifyFalse(app.Settings.RfOn);
+            got = [got, tc.collect(raw, 0.6)];
+            tc.press(c.RfOn);
+            tc.verifyTrue(app.Settings.RfOn);
+            got = [got, tc.collect(raw, 0.6)];
+
+            tc.assertNotEmpty(got);
+            tc.verifyEqual([got.type], repmat(double(sdrp.Type.Data), 1, numel(got)), "DATA만 옴");
+            tc.verifyEqual([got.seq], 2:numel(got) + 1, "seq가 이어짐");
+            n = [got.nSamples];
+            tc.verifyEqual([got.firstSample], [0, cumsum(n(1:end - 1))], "first_sample이 이어짐");
+            reference = SgSettings();
+            reference.RfHz = app.Settings.RfHz;
+            reference.LevelDbfs = app.Settings.LevelDbfs;
+            reference.RfOn = true;
+            source = SignalSource(reference);
+            source.reset(915e6, 250e3);
+            want = source.step(sum(n));
+            zero = false(1, numel(got));
+            same = false(1, numel(got));
+            for k = 1:numel(got)
+                iq = reshape(typecast(got(k).payload, "int16"), 2, []).';
+                zero(k) = ~any(iq(:));
+                rows = got(k).firstSample + (1:got(k).nSamples);
+                same(k) = isequal(iq, want(rows, :));
+            end
+            tc.log(1, sprintf("DATA %d개: 켬 %d, 끔 %d, 다시 켬 %d", numel(got), find(zero, 1) - 1, nnz(zero), ...
+                numel(got) - find(zero, 1, "last")));
+            tc.verifyTrue(all(zero | same), "0이 아닌 DATA는 계속 켜 두었을 때와 같음");
+            tc.verifyFalse(zero(1), "켠 채 시작");
+            tc.verifyFalse(zero(end), "다시 켜면 신호가 돌아옴");
+            tc.verifyEqual(nnz(diff(zero) ~= 0), 2, "켬 → 끔(0) → 켬 한 번씩");
+            tc.verifyGreaterThanOrEqual(nnz(zero), 10, "끈 동안 0인 DATA가 옴");
+        end
+
+        %% 무응답 닫기 (Q3), 밀림 줄 (FR-12, FR-22)
+        function idleClientIsClosedAfterTenSeconds(tc)
+            % 표시기 역할의 클라이언트가 START 뒤 읽지 않으면, 보낸 샘플 수가 마지막으로 늘어난 뒤 10.0–10.3초에
+            % 보드가 연결을 닫고 "대기"로 돌아간다(알림 "무응답 10초: 연결을 닫음"). 그동안 TimerFcn 한 번의 시간은
+            % 0.2초 이하(화면이 반응함). 이 시험은 0.01초마다 살펴 실제 간격의 위·아래 한계를 잰다(정밀한 확인은
+            % tVirtualBoard/idleCloseAfterTenSeconds). 창을 숨긴다: 보이는 창은 pause 동안 그리느라 살피는 간격이
+            % 벌어진다(개발 확인 pc-run-app09의 new1에서 한계의 폭 0.35 s). 조작이 없는 시험이라 숨겨도 된다.
+            [app, c] = tc.openApp("Visible", false);
+            raw = tc.connectRaw(app);
+            tc.startRaw(app, raw);
+            ticksBefore = numel(app.TickDurations);
+            rows = zeros(0, 3);         % [시각, 보낸 샘플 수, 대기인가]
+            began = tic;
+            while toc(began) < 15
+                pause(0.01);
+                rows(end + 1, :) = [toc(began), app.Board.Stats.streamSamples, app.Board.State == "idle"]; %#ok<AGROW>
+                if rows(end, 3)
+                    break
+                end
+            end
+            closeRow = find(rows(:, 3), 1);
+            tc.assertNotEmpty(closeRow, "15초 안에 닫지 않음");
+            final = rows(closeRow - 1, 2);
+            tc.assertGreaterThan(final, 0);
+            firstFinal = find(rows(:, 2) == final, 1);
+            upper = rows(closeRow, 1) - rows(max(firstFinal - 1, 1), 1);    % 실제 간격 이상
+            lower = rows(closeRow - 1, 1) - rows(firstFinal, 1);            % 실제 간격 이하
+            ticks = app.TickDurations(ticksBefore + 1:end);
+            tc.log(1, sprintf("간격 %.3f–%.3f s(살핀 간격 최대 %.3f s), TimerFcn %d번 최대 %.4f s", lower, upper, ...
+                max(diff(rows(:, 1))), numel(ticks), max(ticks)));
+            tc.verifyGreaterThanOrEqual(upper, 10.0);
+            tc.verifyLessThanOrEqual(lower, 10.3);
+            tc.verifyLessThanOrEqual(max(ticks), 0.2, "TimerFcn 한 번 0.2초 이하");
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.State, "대기");
+            tc.verifyEqual(string(c.State.Text), "대기");
+            tc.verifyTrue(endsWith(s.Notes(end), "무응답 10초: 연결을 닫음"), "알림: " + s.Notes(end));
+        end
+
+        function lagLineAppearsAndClears(tc)
+            % 받는 쪽이 5초 읽지 않으면 상태 칸에 주황 "밀림 n.n s"가 나타나고, 다시 읽어 따라잡으면(밀림 0.1초 아래)
+            % 1–2초 사이에 지워진다(설계 3.2 "밀림 표시": 0.1초 아래 1초 유지 + 상태 칸 갱신 0.25초). 가장 크게 밀린 값은
+            % 4초 넘게 보인다. 그동안 받은 DATA는 빈틈·겹침 없이 이어진다.
+            [app, c] = tc.openApp();
+            raw = tc.connectRaw(app);
+            tc.startRaw(app, raw);
+            got = tc.collect(raw, 1.0);
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.Lag, "", "읽는 동안에는 밀림 없음");
+            appeared = NaN;
+            began = tic;
+            while toc(began) < 5                        % 읽지 않는다
+                pause(0.05);
+                if isnan(appeared) && startsWith(app.statusSnapshot().Lag, "밀림 ")
+                    appeared = toc(began);
+                end
+            end
+            % 화면 칸은 0.25초마다 갱신하고 statusSnapshot()은 부를 때 계산하므로 같은 때의 글자를 맞대지 않는다
+            % (pc-run-app14의 대조 사본에서 "밀림 0.2 s"와 "밀림 0.3 s"로 어긋남). 멈춘 끝에는 줄이 보여야 한다.
+            tc.verifyTrue(startsWith(string(c.Lag.Text), "밀림 "), "상태 칸의 밀림 줄: " + string(c.Lag.Text));
+            tc.verifyGreaterThan(c.Lag.FontColor(1), c.Lag.FontColor(3) + 0.5, "주황");
+            caught = NaN;
+            cleared = NaN;
+            began = tic;
+            while toc(began) < 10
+                got = [got, raw.poll()]; %#ok<AGROW>
+                pause(0.02);
+                if isnan(caught) && app.Board.Stats.lagSeconds < 0.1
+                    caught = toc(began);
+                end
+                s = app.statusSnapshot();
+                if ~isnan(caught) && s.Lag == ""
+                    cleared = toc(began);
+                    break
+                end
+            end
+            got = [got, tc.collect(raw, 0.2)];
+            tc.log(1, sprintf("밀림 줄: 멈춘 뒤 %.2f s에 나타남, 다시 읽고 %.2f s에 따라잡음, %.2f s에 지워짐. %s", ...
+                appeared, caught, cleared, s.LagMaxText));
+            tc.verifyFalse(isnan(appeared), "5초 멈춤 안에 나타남");
+            tc.verifyFalse(isnan(cleared), "따라잡은 뒤 지워짐");
+            tc.verifyGreaterThanOrEqual(cleared - caught, 0.95, "0.1초 아래 1초 유지 뒤 지움");
+            tc.verifyLessThanOrEqual(cleared - caught, 2.0, "따라잡은 뒤 2초 안에 지움");
+            maxLag = sscanf(extractAfter(s.LagMaxText, "가장 크게 밀린 값 "), "%f");
+            tc.verifyGreaterThanOrEqual(maxLag, 4.0);
+            tc.verifyEqual([got.seq], 2:numel(got) + 1, "seq가 이어짐");
+            n = [got.nSamples];
+            tc.verifyEqual([got.firstSample], [0, cumsum(n(1:end - 1))], "first_sample이 이어짐");
+        end
+    end
+
+    methods (Access = private)
+        function [app, c] = openApp(tc, varargin)
+            % 5100–5199에서 빈 포트를 골라 SgApp을 띄운다. 시험이 끝나면 닫는다.
+            app = [];
+            for attempt = 1:10
+                candidate = SgApp("BindAddress", "127.0.0.1", "Port", tc.freePort([]), varargin{:});
+                if candidate.statusSnapshot().PortOpen
+                    app = candidate;
+                    break
+                end
+                candidate.close();
+            end
+            tc.assertNotEmpty(app, "5100–5199에서 열 수 있는 포트를 찾지 못함");
+            app.Verbose = false;
+            tc.addTeardown(@() app.close());
+            c = app.Controls;
+        end
+
+        function port = freePort(tc, exclude)
+            for attempt = 1:50
+                port = 5100 + randi([0 99]);
+                if ismember(port, exclude)
+                    continue
+                end
+                try
+                    probe = holdPort("127.0.0.1", port);
+                    probe.Close();
+                    return
+                catch
+                end
+            end
+            tc.assertFail("5100–5199에서 빈 포트를 찾지 못함");
+        end
+
+        function [port, blocker] = blockPort(tc, exclude)
+            % 5100–5199의 빈 포트 하나를 이 시험이 끝날 때까지 차지한다.
+            for attempt = 1:50
+                port = 5100 + randi([0 99]);
+                if ismember(port, exclude)
+                    continue
+                end
+                try
+                    blocker = holdPort("127.0.0.1", port);
+                    tc.addTeardown(@() blocker.Close());
+                    return
+                catch
+                end
+            end
+            tc.assertFail("5100–5199에서 빈 포트를 찾지 못함");
+        end
+
+        function ok = waitUntil(~, condition, timeout)
+            % 조건이 맞을 때까지 기다린다(pause 동안 timer가 돈다).
+            began = tic;
+            ok = condition();
+            while ~ok && toc(began) < timeout
+                pause(0.05);
+                ok = condition();
+            end
+        end
+
+        function client = connect(tc, app)
+            client = tcpclient("127.0.0.1", app.Port, "Timeout", 3);
+            tc.addTeardown(@() delete(client));
+            tc.assertTrue(tc.waitUntil(@() app.statusSnapshot().State == "연결됨(설정 전)", 3), "접속을 받지 못함");
+        end
+
+        function raw = connectRaw(tc, app)
+            raw = RawClient("127.0.0.1", app.Port);
+            tc.addTeardown(@() raw.close());
+            tc.assertTrue(tc.waitUntil(@() app.statusSnapshot().State == "연결됨(설정 전)", 3), "접속을 받지 못함");
+        end
+
+        function startRaw(tc, app, raw)
+            % CONFIG(250 kS/s, 패킷 1000)와 START. 각 ACK를 확인한다.
+            raw.sendCommand(sdrp.Type.Config, 0, tc.configPayload());
+            tc.verifyRawAck(raw, 0, sdrp.Type.Config);
+            raw.sendCommand(sdrp.Type.Start, 1, typecast(uint32(0), 'uint8'));
+            tc.verifyRawAck(raw, 1, sdrp.Type.Start);
+            tc.assertEqual(app.Board.State, "streaming");
+        end
+
+        function verifyRawAck(tc, raw, seq, cmdType)
+            m = raw.next();
+            began = tic;
+            while isempty(m) && toc(began) < 3
+                pause(0.02);                            % 그동안 timer가 돈다
+                m = raw.next();
+            end
+            tc.assertNotEmpty(m, "ACK가 오지 않음");
+            tc.verifyEqual([m.type, m.seq], [double(sdrp.Type.Ack), seq]);
+            tc.verifyEqual(m.payload, sdrp.packAck(cmdType, sdrp.Status.Ok));
+        end
+
+        function got = collect(~, raw, seconds)
+            % seconds 동안 받은 메시지를 모두 모은다(pause 동안 timer가 돈다).
+            got = raw.poll();
+            began = tic;
+            while toc(began) < seconds
+                pause(0.02);
+                got = [got, raw.poll()]; %#ok<AGROW>
+            end
+        end
+
+        function send(~, client, msgType, seq, payload)
+            write(client, [sdrp.packHeader(msgType, seq, numel(payload)), payload], "uint8");
+        end
+
+        function verifyAckFrom(tc, client, cmdType)
+            needed = sdrp.Type.HeaderSize + sdrp.Type.AckSize;
+            tc.assertTrue(tc.waitUntil(@() client.NumBytesAvailable >= needed, 3), "ACK가 오지 않음");
+            header = sdrp.unpackHeader(uint8(reshape(read(client, sdrp.Type.HeaderSize, "uint8"), 1, [])));
+            payload = uint8(reshape(read(client, sdrp.Type.AckSize, "uint8"), 1, []));
+            tc.verifyEqual(header.type, double(sdrp.Type.Ack));
+            tc.verifyEqual(payload, sdrp.packAck(cmdType, sdrp.Status.Ok));
+        end
+
+        function startStreaming(tc, app, client)
+            tc.send(client, sdrp.Type.Config, 0, tc.configPayload());
+            tc.verifyAckFrom(client, sdrp.Type.Config);
+            tc.send(client, sdrp.Type.Start, 1, typecast(uint32(0), 'uint8'));
+            tc.verifyAckFrom(client, sdrp.Type.Start);
+            tc.assertEqual(app.Board.State, "streaming");
+        end
+    end
+
+    methods (Static, Access = private)
+        function payload = configPayload()
+            % fc 915 MHz, fs 250 kS/s, RF 대역폭 200 kHz, RX1, manual 0 dB, 패킷 1000 샘플
+            payload = [typecast(uint64(915000000), 'uint8'), typecast(uint32(250000), 'uint8'), ...
+                typecast(uint32(200000), 'uint8'), uint8(1), uint8(0), typecast(int16(0), 'uint8'), ...
+                typecast(uint32(1000), 'uint8')];
+        end
+
+        function text = configLabels(c)
+            text = string({c.ConfigCenter.Text, c.ConfigRate.Text, c.ConfigChannels.Text, ...
+                c.ConfigBandwidth.Text, c.ConfigGain.Text, c.ConfigPacket.Text});
+        end
+
+        function state = addressLocks(c)
+            state = [c.Address.Enable, c.Port.Enable, c.Reopen.Enable];
+        end
+    end
+end

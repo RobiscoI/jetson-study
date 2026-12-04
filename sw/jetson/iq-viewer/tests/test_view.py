@@ -1,19 +1,40 @@
-"""화면과 무관한 표시 로직(view.py) 시험. PyQt5 없이 돈다.
+"""화면과 무관한 표시 로직(view.py)과 실행 옵션(__main__.parse_args) 시험. PyQt5 없이 돈다.
 
 실행(저장소 최상위에서):  python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v
+심볼 계산은 MATLAB 신호원으로 만든 시험 벡터 sw/shared/test-vectors/sg-signals/를 쓴다.
 """
+import contextlib
+import io
+import itertools
+import json
 import math
 import os
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from iqviewer import __main__ as cli  # noqa: E402
+from iqviewer import client as icd  # noqa: E402
+from iqviewer import dsp  # noqa: E402
 from iqviewer import view  # noqa: E402
 
 FS = 1000000
 FULL = 32767.0
+VECTOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared",
+                          "test-vectors", "sg-signals")
+CONFIG_1M = dict(fc_hz=915000000, fs_hz=1000000, bw_hz=1000000, ch_mask=1, gain_mode=0, gain_db=0,
+                 pkt_samples=4096)
+
+
+def load_vector(name):
+    """시험 벡터 -> (iq int16 (n, 2), 설정 dict). 형식은 벡터 폴더의 README.md."""
+    with open(os.path.join(VECTOR_DIR, name + ".json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    iq = np.fromfile(os.path.join(VECTOR_DIR, meta["iq_file"]), dtype="<i2").reshape(-1, 2)
+    return iq, meta
 
 
 def tone(freq_hz, level_dbfs, count, fs=FS):
@@ -24,16 +45,19 @@ def tone(freq_hz, level_dbfs, count, fs=FS):
 
 
 class FakeClient(object):
-    """snapshot()만 흉내 낸다. 요청받은 샘플 수를 기록한다."""
+    """snapshot()만 흉내 낸다. 요청받은 샘플 수를 기록한다.
 
-    def __init__(self, iq):
-        self.iq = iq
+    end_index: 마지막 샘플 다음의 스트림 안 번호(가지고 있는 샘플의 첫 번호 = end_index - 샘플 수).
+    """
+
+    def __init__(self, iq, end_index=1000, contiguous=True, stream=1):
+        self.iq, self.end_index, self.contiguous, self.stream = iq, end_index, contiguous, stream
         self.requests = []
 
     def snapshot(self, count, channel=0):
         self.requests.append((count, channel))
-        iq = self.iq[-count:]
-        return iq, 1000 - iq.shape[0], True, 1
+        iq = self.iq[self.iq.shape[0] - min(count, self.iq.shape[0]):]
+        return iq, self.end_index - iq.shape[0], self.contiguous, self.stream
 
 
 class Spy(object):
@@ -41,7 +65,7 @@ class Spy(object):
         self.name, self.calls, self.sizes = name, 0, []
         self.spec = view.GraphSpec(name, lambda st: needed, self.compute)
 
-    def compute(self, iq, _settings):
+    def compute(self, iq, _settings, _tick):
         self.calls += 1
         self.sizes.append(iq.shape[0])
         return self.name
@@ -78,20 +102,33 @@ class GraphSetTest(unittest.TestCase):
 
     def test_unknown_graph(self):
         with self.assertRaises(ValueError):
-            view.GraphSet(enabled=["waterfall"])
+            view.GraphSet(enabled=["spectrogram"])
         with self.assertRaises(ValueError):
-            view.GraphSet().set_enabled("eye", True)
+            view.GraphSet().set_enabled("eyes", True)
+        with self.assertRaises(ValueError):                    # 등록하지 않은 그래프
+            view.GraphSet(specs=[Spy("a", 1).spec], enabled=[view.EYE])
 
     def test_default_graphs(self):
+        # Q3 A: 그래프 6개를 이 순서로 등록하고, 처음에 켜는 것은 스펙트럼·성상도·히스토그램(A-06).
+        self.assertEqual([spec.name for spec in view.default_specs()], list(view.GRAPH_ORDER))
+        self.assertEqual(view.GRAPH_ORDER, (view.SPECTRUM, view.WATERFALL, view.CONSTELLATION, view.EYE,
+                                            view.HISTOGRAM, view.TIME))
+        self.assertEqual(sorted(view.GRAPH_TITLES), sorted(view.GRAPH_ORDER))
+        self.assertEqual(view.DEFAULT_GRAPHS, (view.SPECTRUM, view.CONSTELLATION, view.HISTOGRAM))
+        # FR-25 바탕: 신호 정보 없이 6개를 모두 켜도 모두 계산되거나 안내 글을 낸다.
         st = view.ViewSettings(fc_hz=915000000, fs_hz=FS, nfft=4096, navg=8, time_samples=2048)
         graphs = view.GraphSet(st)
-        self.assertEqual(graphs.names(), [view.SPECTRUM, view.HISTOGRAM, view.TIME])
+        self.assertEqual(graphs.names(), list(view.GRAPH_ORDER))
         results = graphs.tick(FakeClient(tone(100000, -10, 40000)))
+        self.assertEqual(sorted(results), sorted(list(view.GRAPH_ORDER) + ["power"]))
         spec = results[view.SPECTRUM]
         self.assertAlmostEqual(spec["peak_offset_hz"], 100000, delta=FS / 4096.0)   # FR-01: 분해능 1칸
         self.assertAlmostEqual(spec["peak_dbfs"], -10.0, delta=0.5)
         self.assertEqual(int(results[view.HISTOGRAM].i.sum()), 4096 * 8)
         self.assertEqual(len(results[view.TIME]["t_ms"]), 2048)
+        self.assertEqual(results[view.WATERFALL]["rows"], 1)
+        self.assertEqual((results[view.CONSTELLATION]["status"], results[view.CONSTELLATION]["mode"]), ("ok", "raw"))
+        self.assertEqual((results[view.EYE]["status"], results[view.EYE]["message"]), ("need_rate", "심볼률 입력 필요"))
 
     def test_time_waveform_q_lags_i_by_90_degrees(self):
         # FR-34: 중심에서 +1 kHz 톤의 시간 파형은 주기 1 ms이고 Q가 I보다 90° 늦다.
@@ -107,6 +144,303 @@ class GraphSetTest(unittest.TestCase):
         self.assertAlmostEqual(wave["t_ms"][1000], 1.0)       # 1000샘플 = 1 ms = 한 주기
 
 
+class ConstellationTest(unittest.TestCase):
+    """성상도와 눈 다이어그램의 상태(설계 3.1 "상태와 제어" 표)와 심볼 계산 연결."""
+
+    def graphs(self, symbol_rate=None, enabled=(view.CONSTELLATION, view.EYE), fs=FS, timing=0, rolloff=0.35):
+        st = view.ViewSettings(fs_hz=fs, nfft=1024, navg=1,
+                               signal=view.SignalInfo(symbol_rate, rolloff, timing))
+        return view.GraphSet(st, enabled=list(enabled))
+
+    def test_received_iq_cw_radius(self):
+        # FR-32 (CW): 심볼률이 없으면 최근 2048개 샘플을 풀스케일 기준으로. CW -10 dBFS는 반지름 10^(-10/20).
+        # ± 0.5 %: int16 반올림 오차는 진폭(약 10362)의 0.01 % 미만이다.
+        results = self.graphs().tick(FakeClient(tone(100000, -10, 40000)))
+        const = results[view.CONSTELLATION]
+        self.assertEqual((const["status"], const["mode"], const["count"]), ("ok", "raw", 2048))
+        radius = np.abs(const["points"])
+        want = 10.0 ** (-10.0 / 20.0)
+        self.assertLessEqual(float(np.max(np.abs(radius / want - 1.0))), 0.005)
+        self.assertLessEqual(float(np.std(radius) / np.mean(radius)), 0.01)   # 통합 시험의 기준(1 %)
+        self.assertEqual(view.constellation_text(const), "2,048점(받은 IQ)")
+        eye = results[view.EYE]
+        self.assertEqual((eye["status"], eye["message"]), ("need_rate", "심볼률 입력 필요"))   # FR-36
+
+    def test_rate_must_give_integer_sps(self):
+        # A-03: fs 1 MS/s에서 300,000(sps 3.33)과 1,000,000(sps 1)은 맞지 않음. 점을 그리지 않고 같은 글을 보인다.
+        for rate, sps in ((300000, "3.33"), (1000000, "1"), (3000000, "0.33")):
+            results = self.graphs(rate).tick(FakeClient(tone(100000, -10, 40000)))
+            text = "심볼률이 샘플률과 맞지 않음: sps = " + sps
+            const, eye = results[view.CONSTELLATION], results[view.EYE]
+            self.assertEqual((const["status"], const["points"], const["message"]), ("rate_mismatch", None, text))
+            self.assertEqual((eye["status"], eye["message"]), ("rate_mismatch", text))
+            self.assertEqual(view.constellation_text(const), text)
+        self.assertEqual(view.sps_of(FS, 100000), 10)
+        self.assertEqual(view.sps_of(FS, 500000), 2)
+        for rate in (300000, 1000000, 0, None):
+            self.assertIsNone(view.sps_of(FS, rate))
+
+    def test_vector_through_graph_set(self):
+        # 스냅숏의 끝 일부만 쓸 때(심볼 계산 구간 < 스냅숏) 첫 샘플 번호를 맞춰 심볼 시점을 고른다.
+        # 벡터 끝 3샘플을 잘라 구간의 시작이 sps의 배수가 아니게 하고, 점 수를 100으로 줄여 시험한다.
+        # 히스토그램(1024 x 8개)을 함께 켜서 스냅숏을 벡터 전체(4093개)로 만든다. 심볼 계산 구간(480개)
+        # 앞의 3613개는 sps(4)의 배수가 아니므로, 첫 번호를 맞추지 않으면 심볼 시점이 1샘플 어긋난다.
+        iq, meta = load_vector("qpsk-sps4-r035")
+        iq = iq[:-3]
+        client = FakeClient(iq, end_index=iq.shape[0])
+        with mock.patch.object(view, "CONSTELLATION_POINTS", 100):
+            graphs = self.graphs(meta["symbol_rate"], enabled=(view.CONSTELLATION, view.EYE, view.HISTOGRAM))
+            graphs.settings.navg = 8
+            self.assertEqual(graphs.settings.signal.symbol_samples(FS), (100 + 20) * 4)
+            results = graphs.tick(client)
+        self.assertEqual(client.requests, [(1024 * 8, 0)])                   # 벡터(4093개)보다 많이 달라고 함
+        self.assertEqual((iq.shape[0] - (100 + 20) * 4) % 4, 1)
+        const = results[view.CONSTELLATION]
+        self.assertEqual((const["status"], const["mode"], const["count"]), ("ok", "symbols", 100))
+        # 구간 첫 샘플 4093 - 480 = 3613. 필터 출력은 3653..4052, 심볼 시점 3656..4052 = 심볼 914..1013.
+        k = np.arange(914, 1014)
+        points = np.array([complex(p[0], p[1]) for p in meta["points"]])
+        ref = points[np.asarray(meta["symbols"])[k - meta["first_symbol"]]]
+        ref = ref / np.sqrt(np.mean(np.abs(ref) ** 2))
+        self.assertLessEqual(float(np.sqrt(np.mean(np.abs(const["points"] - ref) ** 2))), 0.01)
+        self.assertAlmostEqual(float(np.mean(np.abs(const["points"]) ** 2)), 1.0, delta=1e-12)
+        eye = results[view.EYE]
+        self.assertEqual(eye["status"], "ok")
+        # 첫 심볼 시점(3656)은 -1심볼(3652)이, 마지막(4052)은 +1심볼(4056)이 필터 출력(3653..4052) 밖이라 뺀다.
+        self.assertEqual(eye["traces"], 100 - 2)
+        self.assertEqual(eye["x"].shape, (98 * 10,))
+        self.assertEqual(view.constellation_text(const), "100점(심볼)")
+
+    def test_symbols_once_per_tick(self):
+        # 성상도와 눈이 같은 심볼 계산을 쓴다(갱신 한 번에 한 번). 둘 다 꺼지면 부르지 않는다(FR-38).
+        iq, meta = load_vector("qpsk-sps4-r035")
+        client = FakeClient(iq, end_index=iq.shape[0])
+        with mock.patch.object(dsp, "matched_symbols", wraps=dsp.matched_symbols) as spy:
+            graphs = self.graphs(meta["symbol_rate"], enabled=view.GRAPH_ORDER)
+            graphs.tick(client)
+            self.assertEqual(spy.call_count, 1)
+            graphs.set_enabled(view.EYE, False)
+            graphs.tick(client)
+            self.assertEqual(spy.call_count, 2)
+            graphs.set_enabled(view.CONSTELLATION, False)
+            results = graphs.tick(client)
+            self.assertEqual(spy.call_count, 2)
+            self.assertNotIn(view.CONSTELLATION, results)
+            graphs.set_enabled(view.EYE, True)                # 다시 켜면 다음 갱신에서 계산
+            graphs.tick(client)
+            self.assertEqual(spy.call_count, 3)
+        with mock.patch.object(dsp, "matched_symbols", wraps=dsp.matched_symbols) as spy:
+            self.graphs(None, enabled=view.GRAPH_ORDER).tick(client)     # 심볼률 없음: 부르지 않는다
+            self.assertEqual(spy.call_count, 0)
+
+    def test_states(self):
+        rate = 250000
+        iq, _meta = load_vector("qpsk-sps4-r035")
+        cases = (
+            (FakeClient(iq[:0], end_index=0), "empty", ""),
+            (FakeClient(iq, end_index=iq.shape[0], contiguous=False), "gap", "이어지지 않은 구간: 건너뜀"),
+            (FakeClient(iq[:80], end_index=80), "too_short", "샘플 모으는 중"),
+        )
+        for client, status, message in cases:
+            results = self.graphs(rate).tick(client)
+            for name in (view.CONSTELLATION, view.EYE):
+                self.assertEqual((results[name]["status"], results[name]["message"]), (status, message), name)
+        results = self.graphs(None).tick(FakeClient(iq[:0], end_index=0))   # 샘플 없음은 심볼률과 상관없이 비움
+        self.assertEqual((results[view.CONSTELLATION]["status"], results[view.EYE]["status"]), ("empty", "empty"))
+
+    def test_rate_too_low(self):
+        # 구현 질문 Q1 A: sps 5958 이상은 상한(2^17) 안에서 필터 길이 + 2심볼(22 x sps + 1)을 채울 수 없으므로
+        # "샘플 모으는 중" 대신 "심볼률이 너무 낮음"을 보이고 필터를 부르지 않는다. 5957은 2^17개로 그린다.
+        self.assertEqual(view.SPS_DRAW_MAX, 5957)
+        self.assertLessEqual(22 * 5957 + 1, 1 << 17)
+        self.assertGreater(22 * 5958 + 1, 1 << 17)
+        iq = tone(1000, -10, (1 << 17) + 1000, fs=595800)
+        client = FakeClient(iq, end_index=iq.shape[0])
+        with mock.patch.object(dsp, "matched_symbols", wraps=dsp.matched_symbols) as spy:
+            results = self.graphs(100, fs=595800).tick(client)                 # sps 5958
+            self.assertEqual(spy.call_count, 0)
+        for name in (view.CONSTELLATION, view.EYE):
+            self.assertEqual((results[name]["status"], results[name]["message"]),
+                             ("rate_too_low", "심볼률이 너무 낮음: sps = 5958(5957 이하에서 그림)"), name)
+        results = self.graphs(100, fs=595700).tick(client)                     # sps 5957
+        for name in (view.CONSTELLATION, view.EYE):
+            self.assertEqual(results[name]["status"], "ok", name)
+        self.assertGreater(results[view.CONSTELLATION]["count"], 0)
+
+    def test_needed_samples(self):
+        # 심볼 계산 구간: min((2048 + 20) x sps, 2^17). 스냅숏은 켜진 그래프가 필요한 수의 최댓값.
+        self.assertEqual(view.SignalInfo(100000).symbol_samples(FS), 2068 * 10)
+        self.assertEqual(view.SignalInfo(1000).symbol_samples(FS), 1 << 17)          # sps 1000
+        self.assertEqual(view.SignalInfo(300000).symbol_samples(FS), 0)
+        self.assertEqual(view.SignalInfo(None).symbol_samples(FS), 0)
+        graphs = self.graphs(1000, enabled=[view.CONSTELLATION])
+        self.assertEqual(graphs.needed(), 1 << 17)
+        graphs = self.graphs(None, enabled=[view.CONSTELLATION])
+        self.assertEqual(graphs.needed(), 2048)
+        graphs = self.graphs(100000, enabled=[view.EYE])
+        self.assertEqual(graphs.needed(), 20680)
+
+
+class WaterfallTest(unittest.TestCase):
+    def test_rows_push_down_and_drop_oldest(self):
+        fall = view.Waterfall(rows=256)
+        self.assertEqual((fall.count, fall.width), (0, 0))
+        for k in range(3):
+            fall.push(np.full(8, float(k)))
+        image = fall.image()
+        self.assertEqual(image.shape, (256, 8))
+        self.assertEqual(image.dtype, np.float32)
+        self.assertEqual([float(image[r, 0]) for r in range(4)], [2.0, 1.0, 0.0, dsp.FLOOR_DBFS])   # 맨 위가 최근
+        for k in range(3, 257):
+            fall.push(np.full(8, float(k)))
+        image = fall.image()
+        self.assertEqual(fall.count, 256)
+        self.assertEqual((float(image[0, 0]), float(image[255, 0])), (256.0, 1.0))   # 0번 줄은 빠졌다
+        np.testing.assert_array_equal(image[:, 3], np.arange(256, 0, -1, dtype=np.float32))
+        fall.push(np.zeros(4))                                 # 칸 수가 바뀌면 비우고 새로 잡는다
+        self.assertEqual((fall.count, fall.width, fall.image().shape), (1, 4, (256, 4)))
+        fall.clear()
+        self.assertEqual(fall.count, 0)
+        self.assertTrue(np.all(fall.image() == dsp.FLOOR_DBFS))
+        with self.assertRaises(ValueError):
+            fall.push(np.zeros((2, 2)))
+
+    def top_peak_hz(self, result):
+        """맨 위 줄에서 가장 큰 칸의 가운데 주파수(중심과의 차이, Hz)."""
+        column = int(np.argmax(result["image"][0]))
+        return result["x0_hz"] + (column + 0.5) * result["dx_hz"]
+
+    def test_tone_moves_by_100khz(self):
+        # FR-35 바탕: 톤을 +100 kHz 옮기면 맨 위 줄의 최댓값 칸이 100 kHz 옮겨 간다. ± 1칸(약 0.98 kHz).
+        st = view.ViewSettings(fs_hz=FS, nfft=4096, navg=8)
+        graphs = view.GraphSet(st, enabled=[view.WATERFALL])
+        client = FakeClient(tone(100000, -10, 40000))
+        first = graphs.tick(client)[view.WATERFALL]
+        self.assertEqual((first["image"].shape, first["rows"], first["width"]), ((256, 1024), 1, 1024))
+        self.assertAlmostEqual(first["dx_hz"], 4 * FS / 4096.0)                # 4칸씩 묶음
+        self.assertAlmostEqual(first["x0_hz"], -(2048 + 0.5) * FS / 4096.0)
+        self.assertLessEqual(abs(self.top_peak_hz(first) - 100000.0), first["dx_hz"])
+        client.iq = tone(200000, -10, 40000)
+        second = graphs.tick(client)[view.WATERFALL]
+        self.assertEqual(second["rows"], 2)
+        self.assertLessEqual(abs(self.top_peak_hz(second) - self.top_peak_hz(first) - 100000.0), second["dx_hz"])
+        np.testing.assert_array_equal(second["image"][1], first["image"][0])   # 앞 줄은 한 줄 아래로 밀림
+
+    def test_cleared_when_receiving_settings_change(self):
+        # 수신 설정(중심, 샘플률)이나 FFT 크기가 바뀌거나, 새 스트림·새 클라이언트이면 쌓인 줄을 지운다.
+        st = view.ViewSettings(fs_hz=FS, nfft=1024, navg=1)
+        graphs = view.GraphSet(st, enabled=[view.WATERFALL])
+        client = FakeClient(tone(100000, -10, 4096))
+
+        def rows():
+            return graphs.tick(client)[view.WATERFALL]["rows"]
+
+        self.assertEqual([rows(), rows(), rows()], [1, 2, 3])
+        st.fc_hz += 100000
+        self.assertEqual([rows(), rows()], [1, 2])
+        st.fs_hz = 2000000
+        self.assertEqual(rows(), 1)
+        st.nfft = 2048
+        self.assertEqual(rows(), 1)
+        client.stream = 2
+        self.assertEqual(rows(), 1)
+        client = FakeClient(client.iq, stream=2)              # 같은 스트림 번호라도 새 클라이언트
+        self.assertEqual([rows(), rows()], [1, 2])
+        graphs.set_enabled(view.WATERFALL, False)
+        graphs.set_enabled(view.WATERFALL, True)              # 꺼져 있던 동안의 빈 시간을 잇지 않는다
+        self.assertEqual(rows(), 1)
+
+    def test_spectrum_computed_once(self):
+        # 스펙트럼과 워터폴이 같은 계산을 쓴다. 스펙트럼이 꺼지고 워터폴만 켜져도 한 번(FR-38).
+        client = FakeClient(tone(100000, -10, 40000))
+        for enabled, calls in (([view.SPECTRUM, view.WATERFALL], 1), ([view.WATERFALL], 1),
+                               ([view.SPECTRUM], 1), ([view.HISTOGRAM], 0)):
+            with mock.patch.object(dsp, "spectrum_dbfs", wraps=dsp.spectrum_dbfs) as spy:
+                view.GraphSet(view.ViewSettings(fs_hz=FS), enabled=enabled).tick(client)
+                self.assertEqual(spy.call_count, calls, enabled)
+
+    def test_color_range_input(self):
+        self.assertEqual(view.parse_wf_range("-100", "0"), (-100.0, 0.0))
+        self.assertEqual(view.parse_wf_range(" -150 ", "10"), (-150.0, 10.0))     # 양 끝 포함
+        for low, high in (("0", "0"), ("-10", "-20"), ("-151", "0"), ("-100", "10.5"), ("a", "0"), ("", "0"),
+                          ("-100", "nan"), ("-inf", "0")):
+            with self.assertRaises(ValueError):
+                view.parse_wf_range(low, high)
+        self.assertEqual(view.WF_DEFAULT, (-100.0, 0.0))
+
+    def test_waterfall_text(self):
+        self.assertEqual(view.waterfall_text(20.0), "약 12.8초(256줄, 초당 20.0회 기준)")
+        self.assertEqual(view.waterfall_text(0.0), "256줄")
+
+
+class SignalInfoTest(unittest.TestCase):
+    def test_parse_fields(self):
+        self.assertIsNone(view.parse_symbol_rate(""))
+        self.assertIsNone(view.parse_symbol_rate("  "))
+        self.assertEqual(view.parse_symbol_rate("100000"), 100000)
+        self.assertEqual(view.parse_symbol_rate(" 100,000 "), 100000)
+        for bad in ("abc", "-5", "0", "1e5", "100000.0", "\uff11\uff10\uff10"):   # 전각 숫자도 거절
+            with self.assertRaises(ValueError):
+                view.parse_symbol_rate(bad)
+        self.assertEqual(view.parse_rolloff("0.35"), 0.35)
+        self.assertEqual((view.parse_rolloff("0.1"), view.parse_rolloff("1.0"), view.parse_rolloff("1")),
+                         (0.1, 1.0, 1.0))
+        for bad in ("1.2", "0.09", "0.355", "abc", "", "nan", "inf", "-0.35"):
+            with self.assertRaises(ValueError):
+                view.parse_rolloff(bad)
+        self.assertEqual(view.parse_timing("3", 4), 3)
+        self.assertEqual(view.parse_timing("7"), 7)          # sps를 모르면 범위는 보지 않는다
+        for text, sps in (("4", 4), ("-1", 4), ("x", None), ("", None), ("1.5", None)):
+            with self.assertRaises(ValueError):
+                view.parse_timing(text, sps)
+
+    def test_update_keeps_previous_value_on_error(self):
+        # 형식이 틀린 칸은 이유를 내고 이전 값을 쓴다. 맞는 칸은 바꾼다.
+        info = view.SignalInfo(100000, 0.35, 0)
+        self.assertEqual(info.update("250000", "0.5", "3", FS), [])
+        self.assertEqual((info.symbol_rate, info.rolloff, info.timing), (250000, 0.5, 3))
+        errors = info.update("abc", "1.2", "x", FS)
+        self.assertEqual([e.split(":")[0] for e in errors], ["심볼률", "롤오프", "타이밍"])
+        self.assertEqual((info.symbol_rate, info.rolloff, info.timing), (250000, 0.5, 3))
+        errors = info.update("", "0.35", "5", FS)              # 심볼률 없음: 타이밍 범위를 보지 않는다
+        self.assertEqual(errors, [])
+        self.assertEqual((info.symbol_rate, info.timing), (None, 5))
+        errors = info.update("250000", "0.35", "4", FS)        # sps 4: 0–3
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith("타이밍: 0–3"), errors[0])
+        self.assertEqual((info.symbol_rate, info.timing), (250000, 5))
+
+    def test_signal_text(self):
+        st = view.ViewSettings(fs_hz=FS)
+        self.assertEqual(view.signal_text(st), "심볼률 없음(성상도는 받은 IQ)")
+        st.signal = view.SignalInfo(100000, 0.35, 0)
+        self.assertEqual(view.signal_text(st), "심볼률 100,000 sym/s, sps 10, 롤오프 0.35, 타이밍 0")
+        st.signal = view.SignalInfo(300000, 0.1, 2)
+        self.assertEqual(view.signal_text(st), "심볼률 300,000 sym/s, sps 3.33(맞지 않음), 롤오프 0.10, 타이밍 2")
+
+
+class ShownConfigTest(unittest.TestCase):
+    def test_rejected_config_is_not_shown(self):
+        # (1): 축과 "수신 설정"은 보드가 받아들인 설정만. 거부되면 마지막으로 받아들인 설정(없으면 시작할 때의
+        # 기본)을 쓰고, 상태 칸에 거부된 설정과 이유를 보인다.
+        shown = view.ShownConfig(CONFIG_1M)
+        self.assertEqual(shown.shown(), CONFIG_1M)
+        rejected = dict(CONFIG_1M, fs_hz=2000000)
+        stats = dict(TextTest.base_stats(), state=icd.REJECTED, detail="보드가 설정을 거부함: EINVAL (-22)",
+                     config=rejected)
+        lines = dict(view.measurement_lines(stats, 0.0, None, 0.0, False, shown.shown()))
+        self.assertEqual(lines["수신 설정"], view.config_text(CONFIG_1M))
+        self.assertEqual(lines["상태"], "설정 거부 | 보드가 설정을 거부함: EINVAL (-22) | 거부된 설정: " +
+                         view.config_text(rejected))
+        self.assertIn("2 MS/s", lines["상태"])
+        accepted = dict(CONFIG_1M, fc_hz=915100000)
+        self.assertTrue(shown.accept(accepted))
+        self.assertFalse(shown.accept(dict(accepted)))         # 같은 설정이면 축을 다시 정하지 않는다
+        lines = dict(view.measurement_lines(stats, 0.0, None, 0.0, False, shown.shown()))
+        self.assertEqual(lines["수신 설정"], view.config_text(accepted))
+        self.assertEqual(shown.default, CONFIG_1M)
+
+
 class LayoutTest(unittest.TestCase):
     def test_positions(self):
         all3 = view.layout_positions([view.SPECTRUM, view.HISTOGRAM, view.TIME])
@@ -116,6 +450,41 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(view.layout_positions([view.HISTOGRAM, view.TIME]),
                          [(view.HISTOGRAM, 0, 0, 1, 1), (view.TIME, 0, 1, 1, 1)])
         self.assertEqual(view.layout_positions([]), [])
+        self.assertEqual(view.layout_positions(list(view.GRAPH_ORDER)), [
+            (view.SPECTRUM, 0, 0, 1, 2), (view.WATERFALL, 1, 0, 1, 2),
+            (view.CONSTELLATION, 2, 0, 1, 1), (view.EYE, 2, 1, 1, 1),
+            (view.HISTOGRAM, 3, 0, 1, 1), (view.TIME, 3, 1, 1, 1)])           # 모두 켜면 4줄
+        self.assertEqual(view.layout_positions([view.WATERFALL, view.CONSTELLATION, view.EYE, view.TIME]), [
+            (view.WATERFALL, 0, 0, 1, 2), (view.CONSTELLATION, 1, 0, 1, 1), (view.EYE, 1, 1, 1, 1),
+            (view.TIME, 2, 0, 1, 2)])                                             # 하나만 남으면 줄을 다 쓴다
+
+    def test_all_combinations(self):
+        # Q3 A: 6개의 모든 켜기 조합(63가지)에서 자리가 겹치지 않고, 스펙트럼·워터폴은 한 줄을 다 쓰며
+        # (스펙트럼이 위), 빈 줄 없이 위에서부터 채운다. 한 줄을 다 쓰는 그래프는 설계의 규칙을 그대로 적는다
+        # (view.FULL_ROW를 쓰면 그 값이 틀려도 기대가 같이 바뀐다).
+        full_row = (view.SPECTRUM, view.WATERFALL)
+        count = 0
+        for size in range(1, len(view.GRAPH_ORDER) + 1):
+            for combo in itertools.combinations(view.GRAPH_ORDER, size):
+                positions = view.layout_positions(list(combo))
+                self.assertEqual(sorted(p[0] for p in positions), sorted(combo))
+                cells, rows = set(), {}
+                for name, row, col, rowspan, colspan in positions:
+                    self.assertEqual(rowspan, 1)
+                    self.assertIn((col, colspan), ((0, 2), (0, 1), (1, 1)), (combo, name))
+                    for c in range(col, col + colspan):
+                        self.assertNotIn((row, c), cells, (combo, name))
+                        cells.add((row, c))
+                    if name in full_row:
+                        self.assertEqual((col, colspan), (0, 2), (combo, name))
+                    rows[name] = row
+                full = [name for name in combo if name in full_row]
+                rest = len(combo) - len(full)
+                self.assertEqual(set(rows.values()), set(range(len(full) + (rest + 1) // 2)), combo)
+                if len(full) == 2:
+                    self.assertLess(rows[view.SPECTRUM], rows[view.WATERFALL])
+                count += 1
+        self.assertEqual(count, 63)
 
 
 class ParseTest(unittest.TestCase):
@@ -156,11 +525,15 @@ class TextTest(unittest.TestCase):
     def test_peak_text(self):
         self.assertEqual(view.format_peak(915000000, 100000.0, -10.04), "915.100000 MHz (+100.000 kHz), -10.0 dBFS")
 
-    def stats(self, **kwargs):
-        base = dict(state="수신 중", detail="", idle_s=0.0, lost_samples=0, order_errors=0, unverified_gaps=0,
+    @staticmethod
+    def base_stats():
+        return dict(state="수신 중", detail="", idle_s=0.0, lost_samples=0, order_errors=0, unverified_gaps=0,
                     format_errors=0, connects=1,
                     config=dict(fc_hz=915000000, fs_hz=1000000, bw_hz=1000000, ch_mask=3, gain_mode=0,
                                 gain_db=0, pkt_samples=4096))
+
+    def stats(self, **kwargs):
+        base = self.base_stats()
         base.update(kwargs)
         return base
 
@@ -178,11 +551,60 @@ class TextTest(unittest.TestCase):
         lines = dict(view.measurement_lines(None, 0.0, None, 0.0, False))
         self.assertEqual(lines["상태"], "정지")
 
+    def test_measurement_lines_new_rows(self):
+        # 신호 정보, 성상도 점 수, 워터폴 시간 폭(설계 3.1 "측정값 칸에 더하는 것"). 앞 네 줄의 순서는 그대로.
+        st = view.ViewSettings(fs_hz=FS, signal=view.SignalInfo(100000, 0.35, 0))
+        names = [name for name, _text in view.measurement_lines(None, 0.0, None, 0.0, False, settings=st)]
+        self.assertEqual(names, ["상태", "수신 설정", "수신 전력", "피크", "신호 정보", "성상도", "워터폴",
+                                 "받은 샘플률", "손실·오류", "그리기"])
+        results = {"power": -10.0, view.CONSTELLATION: dict(status="ok", mode="symbols", count=2048, message=""),
+                   view.WATERFALL: dict(rows=10)}
+        lines = dict(view.measurement_lines(self.stats(), 1e6, results, 20.0, True, settings=st))
+        self.assertEqual(lines["신호 정보"], "심볼률 100,000 sym/s, sps 10, 롤오프 0.35, 타이밍 0")
+        self.assertEqual(lines["성상도"], "2,048점(심볼)")
+        self.assertEqual(lines["워터폴"], "약 12.8초(256줄, 초당 20.0회 기준)")
+        lines = dict(view.measurement_lines(self.stats(), 1e6, {"power": -10.0}, 20.0, True, settings=st))
+        self.assertEqual((lines["성상도"], lines["워터폴"]), ("꺼짐", "꺼짐"))
+        lines = dict(view.measurement_lines(self.stats(state=icd.STOPPED), 0.0, None, 0.0, False, settings=st))
+        self.assertEqual((lines["성상도"], lines["워터폴"], lines["수신 전력"]), ("-", "-", "-"))
+        self.assertEqual(lines["신호 정보"], "심볼률 100,000 sym/s, sps 10, 롤오프 0.35, 타이밍 0")
+
     def test_idle_notice(self):
         self.assertEqual(view.state_text(self.stats(idle_s=1.9)), "수신 중")
         self.assertEqual(view.state_text(self.stats(idle_s=4.2)), "수신 중 (응답 없음 4초)")
         self.assertEqual(view.state_text(self.stats(state="연결 끊김", detail="EOFError: 보드가 연결을 닫음")),
                          "연결 끊김 | EOFError: 보드가 연결을 닫음")
+
+
+class OptionsTest(unittest.TestCase):
+    """실행 옵션(__main__.parse_args). 창을 띄우지 않아 PC에서도 돈다."""
+
+    def parse_error(self, argv):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit):
+                cli.parse_args(argv)
+        return err.getvalue()
+
+    def test_defaults(self):
+        args = cli.parse_args([])
+        self.assertEqual(args.graphs, [view.SPECTRUM, view.CONSTELLATION, view.HISTOGRAM])
+        self.assertEqual((args.symbol_rate, args.rolloff, args.timing), (None, 0.35, 0))
+        self.assertEqual((args.wf_min, args.wf_max), (-100.0, 0.0))
+
+    def test_signal_and_waterfall_options(self):
+        args = cli.parse_args(["--graphs", "waterfall,constellation,eye", "--symbol-rate", "100,000",
+                               "--rolloff", "0.1", "--timing", "9", "--wf-min", "-120", "--wf-max", "-20"])
+        self.assertEqual(args.graphs, [view.WATERFALL, view.CONSTELLATION, view.EYE])
+        self.assertEqual((args.symbol_rate, args.rolloff, args.timing), (100000, 0.1, 9))
+        self.assertEqual((args.wf_min, args.wf_max), (-120.0, -20.0))
+        self.assertEqual(cli.parse_args(["--graphs", ""]).graphs, [])
+
+    def test_bad_options(self):
+        self.assertIn("--symbol-rate", self.parse_error(["--symbol-rate", "abc"]))
+        self.assertIn("--rolloff", self.parse_error(["--rolloff", "1.2"]))
+        self.assertIn("--timing", self.parse_error(["--symbol-rate", "100000", "--timing", "10"]))   # sps 10
+        self.assertIn("--wf-min", self.parse_error(["--wf-min", "0", "--wf-max", "-10"]))
+        self.assertIn("알 수 없는 그래프", self.parse_error(["--graphs", "spectrum,eyes"]))
 
 
 class FpsTest(unittest.TestCase):

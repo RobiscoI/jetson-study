@@ -1,12 +1,13 @@
 """표시기 창. PyQt5 5.10과 pyqtgraph 0.10(Ubuntu 18.04의 패키지)에서 동작해야 한다.
 
-왼쪽: 수신 설정, 시작·정지, 표시 선택, 측정값. 오른쪽: 켜진 그래프만 격자로 놓는다.
+왼쪽: 수신 설정, 시작·정지, 신호 정보, 표시 선택, 측정값. 오른쪽: 켜진 그래프만 격자로 놓는다.
 계산과 켜고 끄기의 판단은 view.GraphSet(Qt 없음)이 맡고, 이 파일은 입력과 그리기만 한다.
 """
 import sys
 import time
 
-from PyQt5 import QtCore, QtWidgets
+import numpy as np
+from PyQt5 import QtCore, QtGui, QtWidgets
 import pyqtgraph as pg
 
 from . import client as icd
@@ -15,6 +16,12 @@ from . import view
 
 REFRESH_MS = 50       # 화면 타이머 주기. 초당 최대 20회 그린다
 SPECTRUM_Y = (-130, 5)
+LEFT_AXIS_WIDTH = 60  # 스펙트럼과 워터폴의 왼쪽 축 폭을 같게 해 가로축(RF 주파수)을 위아래로 맞춘다
+# 워터폴 색표(5단계): 어두운 파랑 -> 파랑 -> 청록 -> 노랑 -> 빨강
+WATERFALL_COLORS = ((0, 0, 64), (0, 64, 255), (0, 255, 255), (255, 255, 0), (255, 0, 0))
+CONSTELLATION_RANGE = {"raw": 1.0, "symbols": 1.5}   # 받은 IQ는 풀스케일 기준 ±1, 심볼은 평균 전력 1 기준 ±1.5
+EYE_Y = 1.5
+MESSAGE_COLOR = (255, 200, 0)
 
 
 class RfAxis(pg.AxisItem):
@@ -31,8 +38,32 @@ class RfAxis(pg.AxisItem):
         return view.rf_tick_strings(values, spacing * scale, self._fc())
 
 
-def _client_factory(host, port, config):
-    return icd.IcdClient(host, port, config)
+class ClientSignal(QtCore.QObject):
+    """수신 스레드에서 상태가 바뀐 것을 화면 스레드로 넘긴다((2) 고침).
+
+    IcdClient의 on_state로 state_changed.emit을 주고, 창은 대기열 연결로 받는다. 수신 스레드에서
+    위젯을 직접 건드리지 않는다.
+    """
+    state_changed = QtCore.pyqtSignal(str)
+
+
+def _client_factory(host, port, config, on_state=None):
+    return icd.IcdClient(host, port, config, on_state=on_state)
+
+
+def waterfall_lut():
+    """워터폴의 색표(256 x RGB, uint8). pyqtgraph 0.10의 ColorMap으로 만든다."""
+    colors = np.array([color + (255,) for color in WATERFALL_COLORS], dtype=np.ubyte)
+    cmap = pg.ColorMap(np.linspace(0.0, 1.0, len(colors)), colors)
+    return cmap.getLookupTable(0.0, 1.0, 256, alpha=False)
+
+
+def _message_item(plot):
+    """그래프 가운데에 안내 글을 보이는 글자 항목."""
+    item = pg.TextItem("", color=MESSAGE_COLOR, anchor=(0.5, 0.5))
+    plot.addItem(item)
+    item.setPos(0.0, 0.0)
+    return item
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -42,9 +73,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.client_factory = client_factory or _client_factory
         self.client = None
         self.client_channels = [c - 1 for c in args.channels]    # 지금 클라이언트가 받는 채널(0부터)
+        signal = view.SignalInfo(args.symbol_rate, args.rolloff, args.timing)
         self.settings = view.ViewSettings(args.fc, args.fs, args.full_scale, args.nfft, args.navg,
-                                          args.time_samples)
+                                          args.time_samples, signal)
         self.graphs = view.GraphSet(self.settings, enabled=args.graphs)
+        # 축과 측정값 글자에 쓰는 수신 설정. 보드가 받아들인 설정으로만 바뀐다((1) 고침).
+        self.shown_config = view.ShownConfig(dict(
+            fc_hz=args.fc, fs_hz=args.fs, bw_hz=args.bw, ch_mask=args.ch_mask, gain_mode=args.gain_mode,
+            gain_db=args.gain_db, pkt_samples=args.pkt_samples))
+        self.wf_levels = (args.wf_min, args.wf_max)
         self.rate_meter = icd.RateMeter()
         self.rate = 0.0
         self.began = time.monotonic()
@@ -53,6 +90,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.print_status = not getattr(args, "quiet", False)
         self.printed_state = None
         self.titled = None              # 창 제목에 설정을 적은 (클라이언트, 스트림 번호)
+        self.symbols_drawn = False      # 성상도나 눈 다이어그램에 점, 선, 안내 글 중 무엇인가 있음
+        self.constellation_mode = None  # 성상도 축을 맞춘 모드("raw", "symbols")
+
+        self.client_signal = ClientSignal(self)
+        self.client_signal.state_changed.connect(self.on_client_state, QtCore.Qt.QueuedConnection)
 
         self.setWindowTitle("IQ 표시기")
         root = QtWidgets.QWidget()
@@ -143,6 +185,26 @@ class MainWindow(QtWidgets.QMainWindow):
                              self.f_gain_mode, self.f_gain_db, self.f_pkt, self.f_full]
         box.addWidget(setup)
 
+        # 신호 정보(Q1 A): 수신 설정이 아니라 그리는 방법이라 수신 중에도 바꾼다. Enter나 다른 칸으로
+        # 옮기면 다음 갱신부터 쓴다. 형식이 틀리면 아래에 이유를 보이고 이전 값을 쓴다.
+        info = QtWidgets.QGroupBox("신호 정보")
+        iform = QtWidgets.QFormLayout(info)
+        sig = self.settings.signal
+        self.f_symbol_rate = QtWidgets.QLineEdit("" if sig.symbol_rate is None else str(sig.symbol_rate))
+        self.f_symbol_rate.setPlaceholderText("없음")
+        self.f_rolloff = QtWidgets.QLineEdit("{:.2f}".format(sig.rolloff))
+        self.f_timing = QtWidgets.QLineEdit(str(sig.timing))
+        for field in (self.f_symbol_rate, self.f_rolloff, self.f_timing):
+            field.editingFinished.connect(self.on_signal_info)
+        iform.addRow("심볼률 (sym/s)", self.f_symbol_rate)
+        iform.addRow("롤오프", self.f_rolloff)
+        iform.addRow("타이밍 (샘플)", self.f_timing)
+        self.signal_error = QtWidgets.QLabel("")
+        self.signal_error.setStyleSheet("color: #c00000")
+        self.signal_error.setWordWrap(True)
+        iform.addRow(self.signal_error)
+        box.addWidget(info)
+
         show = QtWidgets.QGroupBox("표시")
         grid = QtWidgets.QGridLayout(show)
         self.r_rx1 = QtWidgets.QRadioButton("RX1")
@@ -152,12 +214,14 @@ class MainWindow(QtWidgets.QMainWindow):
         grid.addWidget(self.r_rx1, 0, 1)
         grid.addWidget(self.r_rx2, 0, 2)
         self.checks = {}
+        rows = {}
         for row, name in enumerate(self.graphs.names(), start=1):
             check = QtWidgets.QCheckBox(view.GRAPH_TITLES.get(name, name))
             check.setChecked(self.graphs.enabled[name])
             check.toggled.connect(lambda on, name=name: self.on_toggle(name, on))
             self.checks[name] = check
             grid.addWidget(check, row, 0)
+            rows[name] = row
         self.f_nfft = QtWidgets.QComboBox()
         sizes = sorted(set(view.FFT_SIZES) | {a.nfft})
         for size in sizes:
@@ -172,19 +236,36 @@ class MainWindow(QtWidgets.QMainWindow):
         self.f_tsamp.setRange(*view.TIME_SAMPLES_RANGE)
         self.f_tsamp.setValue(a.time_samples)
         self.f_tsamp.valueChanged.connect(self.on_display_option)
-        grid.addWidget(QtWidgets.QLabel("FFT"), 1, 1)
-        grid.addWidget(self.f_nfft, 1, 2)
-        grid.addWidget(QtWidgets.QLabel("평균"), 1, 3)
-        grid.addWidget(self.f_navg, 1, 4)
-        grid.addWidget(QtWidgets.QLabel("샘플"), 3, 1)
-        grid.addWidget(self.f_tsamp, 3, 2)
+        self.f_wf_min = QtWidgets.QLineEdit("{:g}".format(a.wf_min))
+        self.f_wf_max = QtWidgets.QLineEdit("{:g}".format(a.wf_max))
+        for field in (self.f_wf_min, self.f_wf_max):
+            field.setMaximumWidth(60)
+            field.editingFinished.connect(self.on_wf_range)
+        # 그래프마다의 선택은 그 그래프의 켜기 칸과 같은 줄에 놓는다.
+        if view.SPECTRUM in rows:
+            grid.addWidget(QtWidgets.QLabel("FFT"), rows[view.SPECTRUM], 1)
+            grid.addWidget(self.f_nfft, rows[view.SPECTRUM], 2)
+            grid.addWidget(QtWidgets.QLabel("평균"), rows[view.SPECTRUM], 3)
+            grid.addWidget(self.f_navg, rows[view.SPECTRUM], 4)
+        if view.WATERFALL in rows:
+            grid.addWidget(QtWidgets.QLabel("색 (dBFS)"), rows[view.WATERFALL], 1)
+            grid.addWidget(self.f_wf_min, rows[view.WATERFALL], 2)
+            grid.addWidget(QtWidgets.QLabel("–"), rows[view.WATERFALL], 3)
+            grid.addWidget(self.f_wf_max, rows[view.WATERFALL], 4)
+        if view.TIME in rows:
+            grid.addWidget(QtWidgets.QLabel("샘플"), rows[view.TIME], 1)
+            grid.addWidget(self.f_tsamp, rows[view.TIME], 2)
+        self.display_error = QtWidgets.QLabel("")
+        self.display_error.setStyleSheet("color: #c00000")
+        self.display_error.setWordWrap(True)
+        grid.addWidget(self.display_error, len(rows) + 1, 0, 1, 5)
         box.addWidget(show)
 
         meas = QtWidgets.QGroupBox("측정값")
         mform = QtWidgets.QFormLayout(meas)
         self.m_labels = []
-        for name, _text in view.measurement_lines(None, 0.0, None, 0.0, False):
-            label = QtWidgets.QLabel("-")
+        for name, text in view.measurement_lines(None, 0.0, None, 0.0, False, settings=self.settings):
+            label = QtWidgets.QLabel(text)
             label.setWordWrap(True)
             label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
             mform.addRow(name, label)
@@ -202,8 +283,54 @@ class MainWindow(QtWidgets.QMainWindow):
         spec.setLabel("left", "크기 (dBFS)")
         spec.showGrid(x=True, y=True, alpha=0.3)
         spec.setYRange(*SPECTRUM_Y)
+        spec.getAxis("left").setWidth(LEFT_AXIS_WIDTH)
         self.c_spec = spec.plot(pen=pg.mkPen("y"))
         self.plots[view.SPECTRUM] = spec
+
+        # 워터폴(FR-35): 0번 줄(가장 최근)이 맨 위. 가로축은 스펙트럼과 같은 RF 주파수이고 함께 움직인다.
+        fall = pg.PlotWidget(axisItems={"bottom": RfAxis(lambda: self.settings.fc_hz)})
+        fall.setLabel("bottom", "RF 주파수 (MHz)")
+        fall.setLabel("left", "지난 갱신 (회)")
+        fall.getAxis("left").setWidth(LEFT_AXIS_WIDTH)
+        fall.invertY(True)
+        fall.setYRange(0, view.WATERFALL_ROWS, padding=0)
+        fall.setXLink(spec.getViewBox())
+        self.wf_image = pg.ImageItem(axisOrder="row-major")
+        self.wf_image.setLookupTable(waterfall_lut())
+        self.wf_image.setLevels(self.wf_levels)
+        fall.addItem(self.wf_image)
+        self.plots[view.WATERFALL] = fall
+
+        # 성상도(FR-32): 점 모양·색·크기를 하나로 고정하고 갱신마다 setData 한 번(점마다 스타일을 주면 느림).
+        const = pg.PlotWidget()
+        const.setLabel("bottom", "I")
+        const.setLabel("left", "Q")
+        const.showGrid(x=True, y=True, alpha=0.3)
+        const.setAspectLocked(True)
+        self.c_const = pg.ScatterPlotItem(pen=None, brush=pg.mkBrush(0, 255, 255, 160), size=3, symbol="o")
+        const.addItem(self.c_const)
+        self.t_const = _message_item(const)
+        self.plots[view.CONSTELLATION] = const
+        self._set_constellation_range("raw")
+
+        # 눈 다이어그램(FR-36): I와 Q를 위아래 두 칸에. 2심볼 구간을 NaN으로 이어 붙인 선 하나씩.
+        eye = pg.GraphicsLayoutWidget()
+        self.eye_plots = []
+        self.c_eye = []
+        self.t_eye = []
+        for row, label in enumerate(("I", "Q")):
+            plot = eye.addPlot(row=row, col=0)
+            plot.setLabel("left", label)
+            plot.setLabel("bottom", "시간 (심볼)")
+            plot.showGrid(x=True, y=True, alpha=0.3)
+            plot.setXRange(-1.0, 1.0, padding=0)
+            plot.setYRange(-EYE_Y, EYE_Y, padding=0)
+            if row > 0:
+                plot.setXLink(self.eye_plots[0])
+            self.c_eye.append(plot.plot(pen=pg.mkPen((0, 255, 255, 70)), connect="finite"))
+            self.t_eye.append(_message_item(plot))
+            self.eye_plots.append(plot)
+        self.plots[view.EYE] = eye
 
         hist = pg.PlotWidget()
         hist.addLegend()
@@ -236,6 +363,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plots[view.TIME].setYRange(-fs, fs, padding=0.02)
         half = self.settings.fs_hz / 2.0
         self.plots[view.SPECTRUM].setXRange(-half, half, padding=0)
+        self.plots[view.WATERFALL].setXRange(-half, half, padding=0)
+
+    def _set_constellation_range(self, mode):
+        limit = CONSTELLATION_RANGE[mode]
+        plot = self.plots[view.CONSTELLATION]
+        plot.setXRange(-limit, limit, padding=0)
+        plot.setYRange(-limit, limit, padding=0)
+        self.constellation_mode = mode
 
     def _relayout(self):
         for widget in self.plots.values():
@@ -295,10 +430,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.input_error.setText(str(error))
             return
         self.input_error.setText("")
-        client = self.client_factory(host, port, config)
+        client = self.client_factory(host, port, config, on_state=self.client_signal.state_changed.emit)
         self.client = client
         self.client_channels = list(client.channels)
-        self.settings.fc_hz, self.settings.fs_hz = config["fc_hz"], config["fs_hz"]
+        # 중심 주파수와 샘플률(축)은 보드가 받아들인 뒤 refresh()가 바꾼다((1) 고침). 풀스케일은 표시기의 값이다.
         self.settings.full_scale = float(full_scale)
         self._apply_scale()
         self.rate_meter = icd.RateMeter()
@@ -310,7 +445,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def on_stop(self):
         if self.client is not None:
-            self.client.stop(timeout=0)     # 정지만 요청한다. 끝나면 refresh()가 버튼을 바꾼다
+            self.client.stop(timeout=0)     # 정지만 요청한다. 끝나면 수신 스레드의 알림으로 버튼을 바꾼다
+        self._update_controls()
+
+    def on_client_state(self, _state):
+        """수신 스레드가 상태를 바꿨다(대기열 연결로 화면 스레드에서 불림). 버튼을 바로 다시 정한다((2))."""
         self._update_controls()
 
     def on_toggle(self, name, on):
@@ -321,6 +460,24 @@ class MainWindow(QtWidgets.QMainWindow):
         self.settings.nfft = int(self.f_nfft.currentText())
         self.settings.navg = self.f_navg.value()
         self.settings.time_samples = self.f_tsamp.value()
+
+    def on_signal_info(self):
+        """신호 정보 칸을 읽어 다음 갱신부터 쓴다. 틀린 칸은 이유를 보이고 이전 값을 쓴다. -> 이유 목록."""
+        errors = self.settings.signal.update(self.f_symbol_rate.text(), self.f_rolloff.text(),
+                                             self.f_timing.text(), self.settings.fs_hz)
+        self.signal_error.setText("\n".join(errors))
+        return errors
+
+    def on_wf_range(self):
+        """워터폴 색 범위를 읽는다. 틀리면 이유를 보이고 이전 범위를 쓴다. -> 이유(없으면 "")."""
+        try:
+            self.wf_levels = view.parse_wf_range(self.f_wf_min.text(), self.f_wf_max.text())
+        except ValueError as error:
+            self.display_error.setText("워터폴 색 범위: {}".format(error))
+            return str(error)
+        self.display_error.setText("")
+        self.wf_image.setLevels(self.wf_levels)
+        return ""
 
     def _update_controls(self):
         busy = self.running()
@@ -353,16 +510,24 @@ class MainWindow(QtWidgets.QMainWindow):
         if new_second and stats is not None:
             self.rate = self.rate_meter.update(stats)[0]
         results = None
-        if receiving and (client, stats["stream_id"]) != self.titled:
-            self.titled = (client, stats["stream_id"])
-            self.setWindowTitle("IQ 표시기 - {}:{} | {}".format(client.host, client.port, view.config_text(stats["config"])))
         if receiving:
+            if self.shown_config.accept(stats["config"]):   # 보드가 받아들인 설정으로만 축을 바꾼다((1))
+                self.settings.fc_hz = stats["config"]["fc_hz"]
+                self.settings.fs_hz = stats["config"]["fs_hz"]
+                self._apply_scale()
+            if (client, stats["stream_id"]) != self.titled:
+                self.titled = (client, stats["stream_id"])
+                self.setWindowTitle("IQ 표시기 - {}:{} | {}".format(client.host, client.port,
+                                                                  view.config_text(stats["config"])))
             results = self.graphs.tick(client, self.channel_index())
             self.draw(results)
             self.fps_meter.frame()
             self.last_results = results
+        elif self.symbols_drawn:
+            self._clear_symbol_graphs()            # 수신 중이 아니면 성상도와 눈 다이어그램을 비운다
         for label, (_name, text) in zip(self.m_labels, view.measurement_lines(
-                stats, self.rate, results, self.fps_meter.fps, receiving)):
+                stats, self.rate, results, self.fps_meter.fps, receiving, self.shown_config.shown(),
+                self.settings)):
             label.setText(text)
         self._update_controls()
         state = stats["state"] if stats is not None else None
@@ -374,6 +539,16 @@ class MainWindow(QtWidgets.QMainWindow):
         spec = results.get(view.SPECTRUM)
         if spec is not None:
             self.c_spec.setData(spec["offset_hz"], spec["dbfs"])
+        fall = results.get(view.WATERFALL)
+        if fall is not None and fall["width"] > 0:
+            self.wf_image.setImage(fall["image"], autoLevels=False, levels=self.wf_levels)
+            self.wf_image.setTransform(QtGui.QTransform(fall["dx_hz"], 0.0, 0.0, 1.0, fall["x0_hz"], 0.0))
+        const = results.get(view.CONSTELLATION)
+        if const is not None:
+            self._draw_constellation(const)
+        eye = results.get(view.EYE)
+        if eye is not None:
+            self._draw_eye(eye)
         hist = results.get(view.HISTOGRAM)
         if hist is not None:
             self.c_hist_i.setData(hist.edges, hist.i, stepMode=True)
@@ -384,6 +559,36 @@ class MainWindow(QtWidgets.QMainWindow):
         if wave is not None:
             self.c_time_i.setData(wave["t_ms"], wave["i"])
             self.c_time_q.setData(wave["t_ms"], wave["q"])
+
+    def _draw_constellation(self, result):
+        status = result["status"]
+        if status == "ok":
+            points = result["points"]
+            if result["mode"] != self.constellation_mode:
+                self._set_constellation_range(result["mode"])
+            self.c_const.setData(x=points.real, y=points.imag)
+        elif status != "gap":                   # 끊김이면 이전 그림을 남기고 글만 보인다
+            self.c_const.clear()
+        self.t_const.setText(result["message"])
+        self.symbols_drawn = True
+
+    def _draw_eye(self, result):
+        status = result["status"]
+        for k, curve in enumerate(self.c_eye):
+            if status == "ok":
+                curve.setData(result["x"], result["i"] if k == 0 else result["q"])
+            elif status != "gap":
+                curve.clear()
+            self.t_eye[k].setText(result["message"])
+        self.symbols_drawn = True
+
+    def _clear_symbol_graphs(self):
+        self.c_const.clear()
+        self.t_const.setText("")
+        for curve, text in zip(self.c_eye, self.t_eye):
+            curve.clear()
+            text.setText("")
+        self.symbols_drawn = False
 
     def _print_status(self, stats, results):
         """상태 한 줄(1초마다와 상태가 바뀔 때). 측정 기록에서 상태가 바뀐 시각을 찾는 데 쓴다."""
@@ -401,6 +606,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 hist = results.get(view.HISTOGRAM)
                 if hist is not None:
                     text += " | σ I {:.1f} Q {:.1f}, 양 끝 {:.3f} %".format(hist.std[0], hist.std[1], 100.0 * hist.end_fraction)
+                if view.CONSTELLATION in results:
+                    text += " | 성상도 " + view.constellation_text(results[view.CONSTELLATION])
             print("{} {}".format(clock, text))
         sys.stdout.flush()
 
@@ -419,9 +626,12 @@ def run(args, client_factory=None):
     win.show()
     app.exec_()
     elapsed = getattr(win, "elapsed", time.monotonic() - win.began)
+    signal = win.settings.signal
     extra = {"frames": win.fps_meter.frames, "refresh_ms": REFRESH_MS,
              "graphs": [name for name in win.graphs.names() if win.graphs.enabled[name]],
-             "nfft": win.settings.nfft, "navg": win.settings.navg}
+             "nfft": win.settings.nfft, "navg": win.settings.navg,
+             "symbol_rate": signal.symbol_rate, "rolloff": signal.rolloff, "timing": signal.timing,
+             "wf_range": list(win.wf_levels)}
     extra.update(win.fps_meter.summary(skip=1))   # 첫 1초(접속과 첫 그리기)는 뺀다
     summary = report.summarize(args, win.client, elapsed, extra)
     return report.finish(summary, win.client)

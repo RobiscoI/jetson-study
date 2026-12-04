@@ -95,11 +95,11 @@
 ## 현재 상태
 
 - **현재 단계**: `sg-app`과 `viewer-mod`의 3.4 구현 (진행 중)
-- **다음 단계**: 구현과 단위 시험(단위마다 보조 에이전트, 병렬) → 통합 시험과 측정(PC ↔ 젯슨, 차례로) → 주 세션 검토(`icd-checker`, `result-reviewer`) → 3.4 승인 요청
+- **다음 단계**: 2차 통합 시험과 측정(PC ↔ 젯슨, `viewer-mod` → `sg-app` 한 작업씩) → 기록 검토(`result-reviewer`) → 3.4 승인 요청
 - **대기 중인 결정**:
-  - `sg-app` 확인 P1(`tcpserver.write`가 막힐 때의 동작)의 결과가 설계의 두 갈래(제한 시간을 짧게 두고 다시 보냄, 나눠 씀)에 맞지 않으면 멈추고 사용자에게 묻는다
   - 지원 샘플률에 5 MS/s를 넣을지는 답이 없어 지금 목록(0.25, 0.5, 1, 2 MS/s)을 유지한다
-- **마지막 갱신**: 2026-12-04T17:46+09:00
+  - (정함) `sg-app` 구현 질문 Q1 A(.NET 소켓), `viewer-mod` 구현 질문 Q1 A(글만 바꿈)
+- **마지막 갱신**: 2026-12-04T23:03+09:00
 
 ## 이어서 할 일
 
@@ -109,8 +109,14 @@
 - 그 전에 끝낸 것: `sg-signals`와 `viewer-core`의 3.4 구현과 시험(보조 에이전트 둘이 단위마다 하나씩, 2026-12-04 10:31–11:26), 주 세션의 검토와 수정(ICD 검토와 재검토, 기록 검토 두 번, 11:26–12:33). 코드 커밋 `0a83075`(`sg-signals`), `833cb14`(`viewer-core`). 산출물은 `construction/sg-signals/measurements.md`, `construction/viewer-core/measurements.md`, `docs/interface.md`.
 - 다음 행동:
   1. (끝남) 두 단위의 3.4 승인.
-  2. `sg-app`(B2)과 `viewer-mod`(B3)의 3.1–3.3: 질문 Q1–Q4(두 단위 모두 A), 설계 승인(2026-12-04 18:12). 3.4 진행 중. `sg-app` 3.4는 확인 P1(`tcpserver.write`가 막힐 때의 동작), P2(접속 결함의 원인)부터 하고, 결과가 설계를 바꾸면 멈추고 묻는다. `viewer-mod`는 CPU 여유를 다시 잰다(측정 M1, M2. `viewer-core`에서 1 MS/s에 그래프 3개를 켜면 표시기가 한 코어의 약 100 %를 씀).
-  3. (이어짐) 팀 SDR 저장소: ICD에서 확인할 곳(`docs/interface.md`의 "팀에 확인할 것", 지금 1–9)을 팀에 묻는다. 팀 저장소의 Issue #4(열림)를 어떻게 할지 사용자가 정한다. SDR 로컬 `main`이 `origin/main`보다 13개 뒤다(사용자가 정리).
+  2. `sg-app`(B2)과 `viewer-mod`(B3)의 3.1–3.3: 질문 Q1–Q4(두 단위 모두 A), 설계 승인(2026-12-04 18:12). 3.4 진행 중.
+     - 1차(구현과 PC 안 단위 시험, 보조 작업 둘, 18:17–19:53): `viewer-mod`는 끝(PC 121개 통과·11개 건너뜀, `pc-run-mod06`). `sg-app`은 P1, P2에서 `tcpserver`가 설계의 쓰기 처리를 만들 수 없음을 찾아 구현 질문 Q1을 냄. Q1과 관계없는 부분(`SgApp.m`, `+sgapp/` 등)은 끝(143개 통과, `pc-run-app07`).
+     - 이 세션(20:43부터): `sg-app` 구현 질문 Q1 A(.NET 소켓) 답을 받음. ADR-01 개정, ADR-04 덧붙임, `sg-app/design.md`에 "(개정)" 반영. `viewer-mod` 구현 질문 Q1 A(sps ≥ 5958이면 "심볼률이 너무 낮음") 답을 받고 주 세션이 고침(PC 121개 통과·11개 건너뜀, `pc-run-mod08`, 고장 낸 사본 `m24`). `docs/interface.md`에 `viewer-mod` 문안(시험 벡터, 정지 절차 결과 표, 검사 표 네 행)을 반영.
+     - `sg-app` 1차 나머지 끝(보조 작업, 22:35까지): 가상 보드를 .NET 소켓으로, 송신 버퍼 0.25초 분량, 단위 시험 152개 통과(`pc-run-app15`). 주 세션이 `docs/interface.md`에 두 단위의 문안을 넣음.
+     - 2차 시작(22:37 젯슨 연결): 사전 확인 통과, `viewer-mod` 젯슨 단위 시험 132개 통과(`run-019`). ICD 검토(22:40–22:57) 결과 ICD와 어긋남 없음, 문서 4곳을 고치고 팀 질문 10, 11을 더하고 `VirtualBoard`의 seq 초기화를 고침(MATLAB 152개 통과, `pc-run-app17`). 사용자 결정으로 통합 시험 전에 커밋·push.
+     - 다음: 통합 시험과 측정을 한 작업씩(보조 작업): `viewer-mod`(FR-02 (2), FR-32, FR-35, FR-36, FR-25, FR-38, (1)–(3), M1–M3) → `sg-app`(FR-11, FR-12, FR-22, FR-24 (4), NFR-02, NFR-04, FR-06·FR-13의 SG 화면, A1–A3. A3은 1시간). 그 뒤 기록 검토(`result-reviewer`), 3.4 승인 요청.
+     - 승인 때 확인받을 것: `viewer-mod` 워터폴을 다시 켤 때·FFT 크기를 바꿀 때·[시작]을 다시 누를 때 비움, 접속 중·설정 중 [정지]의 실제 동작(문서만 고침). `sg-app` 수신 설정을 전송 중에만 보임, 가상 보드가 거부한 명령(EINVAL, ENOSYS)을 알림으로 남기지 않음, `design.md`의 개정, 송신 버퍼 0.25초 분량, 두 번째 접속을 대기열에 둠, 보드가 닫을 때 RST, `WriteTimeoutSeconds` 뺌, 설정 전·준비 상태의 반쯤 열린 연결을 알아채지 못함(고칠지). 시험 도구(조작 스크립트)를 `tools/`에 넣을지.
+  3. (이어짐) 팀 SDR 저장소: ICD에서 확인할 곳(`docs/interface.md`의 "팀에 확인할 것", 지금 1–11)을 팀에 묻는다. 팀 저장소의 Issue #4(열림)를 어떻게 할지 사용자가 정한다. SDR 로컬 `main`이 `origin/main`보다 13개 뒤다(사용자가 정리).
   4. (이어짐) 참조 구현(`wireless-dsp-learning-hub`의 `jetson/labs/sdrp/python/`): `board_sim.py`, `pc_client.py`가 받는 `seq`를 2^32에서 되돌리지 않는다. 고친다면 그 저장소에서 고치고 이 저장소로 다시 가져온다(`sw/shared/sdrp/README.md`의 해시도 고침).
 - 시험 도구: `viewer-core` 통합 시험의 조작 스크립트(`scenario.py`)와 진행 스크립트(`driver.py`)는 저장소 밖이고, 사본이 `output/run-013`·`run-015`·`run-016`과 `output/pc-run-010`·`pc-run-011`에만 있다(커밋하지 않음). `stream-skeleton`의 `link_*.py`는 세션 임시 폴더에 있었다. 다음 단위에서도 PC ↔ 젯슨 화면 시험을 하면 `tools/`에 넣을지 정한다.
 - 젯슨에 둔 것: `~/jetson-study/sw/`(코드. `sw/jetson/iq-viewer`와 `sw/shared/sdrp`는 커밋 `833cb14`와 해시 같음. 그 뒤 저장소에서 표시기 `README.md`의 시험 개수 주석만 고쳤고, 젯슨에는 옮기지 않음), `~/jetson-study/output/run-001`–`018`(결과, PC로 모두 가져옴), `~/jetson-study/vendor/`(pyqtgraph `.deb`와 풀어 놓은 폴더. ADR-06에 따라 계속 둔다). 표시기와 시험 프로그램은 실행 중이 아니다.

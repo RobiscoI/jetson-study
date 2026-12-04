@@ -6,6 +6,8 @@ import numpy as np
 # 한(Hann) 창의 등가 잡음 대역폭(칸 수). 톤의 전력은 주변 칸의 합을 이 값으로 나눠 구한다.
 HANN_ENBW_BINS = 1.5
 FLOOR_DBFS = -200.0
+# 정합 필터(RRC)의 길이(심볼). 가상 보드의 송신 필터와 같다(docs/interface.md "디지털 변조의 심볼 시점").
+RRC_SPAN = 20
 
 
 def to_complex(iq):
@@ -125,3 +127,142 @@ def histogram_iq(iq, full_scale=32767.0, bins=128):
 def time_axis_ms(n, fs_hz):
     """시간 파형의 가로축(ms). 0부터 (n - 1) / fs까지."""
     return np.arange(int(n)) * (1000.0 / float(fs_hz))
+
+
+# ---- 워터폴 -------------------------------------------------------------------------
+
+def max_group(n, width=1024):
+    """n칸을 width칸 이하로 줄일 때 한 칸에 묶는 이웃 칸 수. n이 width 이하이면 1."""
+    n, width = int(n), int(width)
+    if width < 1:
+        raise ValueError("width는 1 이상이어야 합니다: {}".format(width))
+    return max(1, -(-n // width))
+
+
+def decimate_max(row, width=1024):
+    """이웃 칸을 max_group(len(row), width)개씩 묶어 최댓값을 쓴다(좁은 톤이 사라지지 않게).
+
+    -> float 배열, 길이 ceil(len(row) / 묶음). 마지막 묶음은 남은 칸만으로 정한다.
+    """
+    row = np.asarray(row)
+    if row.ndim != 1:
+        raise ValueError("row는 1차원이어야 합니다: {}".format(row.shape))
+    group = max_group(row.shape[0], width)
+    if group == 1:
+        return row.copy()
+    return np.maximum.reduceat(row, np.arange(0, row.shape[0], group))
+
+
+# ---- 성상도와 눈 다이어그램 ---------------------------------------------------------------
+
+def rrc_taps(rolloff, sps, span=RRC_SPAN):
+    """루트 레이즈드 코사인 계수. float64 (span·sps + 1,), 에너지 1, 좌우 대칭.
+
+    MATLAB rcosdesign(rolloff, span, sps, "sqrt")과 같은 식이다. t(심볼 단위) = 0과 t = ±1/(4·rolloff)의
+    특이점은 극한값 식으로 계산한다(판정도 rcosdesign과 같게 |4·rolloff·|t| - 1| < sqrt(eps)).
+    """
+    beta, sps, span = float(rolloff), int(sps), int(span)
+    if not 0.0 < beta <= 1.0:
+        raise ValueError("롤오프는 0보다 크고 1 이하여야 합니다: {}".format(rolloff))
+    if sps < 1 or span < 1 or (span * sps) % 2:
+        raise ValueError("sps와 span은 1 이상이고 span x sps는 짝수여야 합니다: {}, {}".format(sps, span))
+    delay = span * sps // 2
+    t = np.arange(-delay, delay + 1) / float(sps)
+    taps = np.empty(t.shape[0], dtype=np.float64)
+    middle = t == 0.0
+    edge = np.abs(np.abs(4.0 * beta * t) - 1.0) < np.sqrt(np.finfo(np.float64).eps)
+    rest = ~(middle | edge)
+    taps[middle] = -1.0 / (np.pi * sps) * (np.pi * (beta - 1.0) - 4.0 * beta)
+    taps[edge] = 1.0 / (2.0 * np.pi * sps) * (
+        np.pi * (beta + 1.0) * np.sin(np.pi * (beta + 1.0) / (4.0 * beta))
+        - 4.0 * beta * np.sin(np.pi * (beta - 1.0) / (4.0 * beta))
+        + np.pi * (beta - 1.0) * np.cos(np.pi * (beta - 1.0) / (4.0 * beta)))
+    x = t[rest]
+    taps[rest] = -4.0 * beta / sps * (np.cos((1.0 + beta) * np.pi * x)
+                                      + np.sin((1.0 - beta) * np.pi * x) / (4.0 * beta * x)) / (
+        np.pi * ((4.0 * beta * x) ** 2 - 1.0))
+    return taps / np.sqrt(np.sum(taps ** 2))
+
+
+_TAPS_FFT = {}       # (롤오프, sps, span, FFT 크기) -> 정합 필터의 FFT. 같은 설정이면 다시 쓴다
+
+
+def _taps_fft(rolloff, sps, span, nfft):
+    key = (float(rolloff), int(sps), int(span), int(nfft))
+    spectrum = _TAPS_FFT.get(key)
+    if spectrum is None:
+        if len(_TAPS_FFT) >= 8:
+            _TAPS_FFT.clear()
+        spectrum = np.fft.fft(rrc_taps(rolloff, sps, span), nfft)
+        _TAPS_FFT[key] = spectrum
+    return spectrum
+
+
+def matched_symbols(iq, first_index, fs_hz, symbol_rate, rolloff, timing=0, full_scale=32767.0):
+    """정합 필터와 심볼 시점(가상 보드의 약속, ADR-03). 성상도와 눈 다이어그램이 같은 결과를 쓴다.
+
+    iq: int16 (n, 2). first_index: iq[0]의 스트림 안 샘플 번호(IcdClient.snapshot).
+    -> (filtered, picks, scale, status)
+    filtered: complex128. 롤오프의 RRC(길이 RRC_SPAN 심볼, 에너지 1)를 지연(RRC_SPAN·sps/2)을 보상해
+              통과시킨 값(풀스케일 기준). 필터가 다 차지 않는 양 끝 RRC_SPAN/2 심볼은 버렸다.
+              filtered[0]은 iq[RRC_SPAN·sps/2]의 자리, 즉 스트림 안 번호 first_index + RRC_SPAN·sps/2다.
+    picks: filtered에서 심볼 시점의 위치(int). (스트림 안 번호 - timing) mod sps = 0인 샘플.
+    scale: 심볼 시점 값의 평균 전력을 1로 만드는 배율(모두 0이면 0.0).
+    status: "ok", "rate_mismatch"(sps = fs / 심볼률이 2 이상의 정수가 아님, A-03),
+            "too_short"(샘플이 필터 길이 + 2심볼보다 적음). ok가 아니면 filtered와 picks는 빈 배열이다.
+    """
+    if symbol_rate is None:
+        raise ValueError("심볼률이 없으면 심볼 시점을 정할 수 없습니다")
+    fs_hz, symbol_rate = int(fs_hz), int(symbol_rate)
+    empty = (np.zeros(0, dtype=np.complex128), np.zeros(0, dtype=np.intp), 0.0)
+    if symbol_rate <= 0 or fs_hz % symbol_rate or fs_hz // symbol_rate < 2:
+        return empty + ("rate_mismatch",)
+    sps = fs_hz // symbol_rate
+    iq = np.asarray(iq)
+    if iq.ndim != 2 or iq.shape[1] != 2:
+        raise ValueError("iq는 (n, 2) 배열이어야 합니다: {}".format(iq.shape))
+    n = iq.shape[0]
+    length = RRC_SPAN * sps + 1
+    if n < length + 2 * sps:
+        return empty + ("too_short",)      # 필터 계수를 만들기 전에 본다(sps가 아주 크면 계수도 크다)
+    x = np.empty(n, dtype=np.complex128)
+    x.real = iq[:, 0]
+    x.imag = iq[:, 1]
+    x /= float(full_scale)
+    # FFT로 한 번에 거른다(겹쳐 버리기). 쓰는 구간 [length - 1, n)은 원형 합성곱의 되감김과 겹치지 않는다.
+    nfft = 1 << int(n - 1).bit_length()
+    y = np.fft.ifft(np.fft.fft(x, nfft) * _taps_fft(rolloff, sps, RRC_SPAN, nfft))
+    filtered = y[length - 1:n]
+    first = int(first_index) + (length - 1) // 2          # filtered[0]의 스트림 안 번호
+    picks = np.arange((int(timing) - first) % sps, filtered.shape[0], sps)
+    power = float(np.mean(filtered[picks].real ** 2 + filtered[picks].imag ** 2))
+    scale = 1.0 / np.sqrt(power) if power > 0.0 else 0.0
+    return filtered, picks, scale, "ok"
+
+
+def eye_traces(filtered, picks, sps, count=200, max_points=32):
+    """눈 다이어그램: 심볼 시점을 가운데 둔 2심볼(-1 ~ +1 심볼) 구간을 최근 count개.
+
+    -> (x, i, q). float 배열. 구간마다 점을 놓고 끝에 NaN을 하나 넣어 이어 붙였다(선 하나로 그리도록).
+    x는 심볼 단위. 심볼당 점은 최대 max_points개: sps가 그보다 크면 ceil(sps / max_points) 간격으로
+    고른다(가운데 점은 늘 들어간다). sps가 간격의 배수가 아니면 구간 끝은 ±1심볼보다 간격 - 1샘플까지
+    짧다(예: sps 33, 간격 2이면 ±32샘플). 구간이 filtered 안에 다 있는 심볼 시점만 쓴다.
+    """
+    sps, count, max_points = int(sps), int(count), int(max_points)
+    if sps < 1 or max_points < 1:
+        raise ValueError("sps와 max_points는 1 이상이어야 합니다: {}, {}".format(sps, max_points))
+    step = -(-sps // max_points)
+    half = (sps // step) * step
+    offsets = np.arange(-half, half + 1, step)
+    picks = np.asarray(picks, dtype=np.intp)
+    usable = picks[(picks - half >= 0) & (picks + half < len(filtered))]
+    usable = usable[max(0, usable.shape[0] - count):] if count > 0 else usable[:0]
+    rows, points = usable.shape[0], offsets.shape[0]
+    segment = np.asarray(filtered)[usable[:, np.newaxis] + offsets[np.newaxis, :]]
+    x = np.full((rows, points + 1), np.nan)
+    i = np.full((rows, points + 1), np.nan)
+    q = np.full((rows, points + 1), np.nan)
+    x[:, :points] = offsets / float(sps)
+    i[:, :points] = segment.real
+    q[:, :points] = segment.imag
+    return x.ravel(), i.ravel(), q.ravel()

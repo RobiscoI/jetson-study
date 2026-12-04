@@ -810,6 +810,163 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(meter.update(dict(time=12.0, samples=2000, bytes=8000)), (1000.0, 4000.0))
         self.assertEqual(meter.update(dict(time=12.0, samples=2000, bytes=8000)), (0.0, 0.0))
 
+    # ---- viewer-mod: 정지 요청 직후의 끝 이유((3)), 안내와 이유, 상태 알림(on_state) -------------
+    # (3)의 세 경우는 viewer-core 탐침(pc-run-014/probe.py)의 P10–P12를 옮긴 것이다. 끝난 상태 이름과
+    # 연결 오류·미확인 구간 수는 viewer-core와 같고(탐침 결과: P10 1·1, P11 0·0, P12 1·1), 이유가 남는다.
+
+    def race_client(self, script):
+        """P11, P12용. 폴링 간격(POLL_S)을 3초로 늘려, 보드가 보낸 것이 정지 요청을 알아채는 폴링보다 먼저
+        도착하게 한다(STOP을 보내기 전의 끝을 매번 같은 순서로 만든다). 보드는 0.5초 뒤에 움직인다."""
+        self.board = FakeBoard(script)
+        self.client = self.make_client(self.board.port)
+        self.client.POLL_S = 3.0
+        self.client.start()
+        return self.client
+
+    def test_stop_unsent_keeps_reason(self):
+        # P10: 정지를 요청했으나 STOP을 보내지 못함(보내기에서 BrokenPipeError를 흉내).
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_closed()
+
+        self.board = FakeBoard(script)
+        client = self.client = self.make_client(self.board.port)
+        send = client._send
+
+        def broken_send(msg_type, payload=b""):
+            if msg_type == sdrp.T_STOP:
+                raise BrokenPipeError(32, "Broken pipe (시험)")
+            return send(msg_type, payload)
+
+        client._send = broken_send
+        client.start()
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        self.assertTrue(client.stop())
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED)
+        self.assertEqual(stats["reason"], "정지 요청 중 STOP을 보내지 못함: BrokenPipeError: [Errno 32] Broken pipe (시험)")
+        self.assertEqual(stats["detail"], stats["reason"])
+        self.assertEqual((stats["link_errors"], stats["unverified_gaps"], stats["format_errors"], stats["connects"]),
+                         (1, 1, 0, 1))
+        self.assertEqual(self.board.sessions, 1)
+
+    def test_board_finishes_as_stop_is_requested(self):
+        # P11: 정지 요청과 거의 같은 때 보드가 ACK(STOP, 0)을 먼저 보냄(STOP을 보내기 전에 도착).
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            time.sleep(0.5)
+            self.client.stop(timeout=0)          # 창의 [정지]와 같은 요청. STOP은 아직 나가지 않았다
+            link.ack(sdrp.T_STOP)
+            link.wait_closed()
+
+        client = self.race_client(script)
+        self.assertTrue(wait_until(lambda: not client.running(), 8.0))
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED)
+        self.assertEqual(stats["reason"], "정지 요청 중 보드가 전송을 끝냄")
+        self.assertEqual((stats["link_errors"], stats["unverified_gaps"], stats["format_errors"], stats["connects"]),
+                         (0, 0, 0, 1))
+        self.assertEqual(self.board.sessions, 1)
+
+    def test_board_closes_as_stop_is_requested(self):
+        # P12: 정지 요청과 거의 같은 때 보드가 연결을 닫음(STOP을 보내기 전에 EOF).
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            time.sleep(0.5)
+            self.client.stop(timeout=0)
+            link.conn.shutdown(socket.SHUT_WR)
+            link.wait_closed()
+
+        client = self.race_client(script)
+        self.assertTrue(wait_until(lambda: not client.running(), 8.0))
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED)
+        self.assertEqual(stats["reason"], "정지 요청 중 보드가 연결을 닫음")
+        self.assertEqual((stats["link_errors"], stats["unverified_gaps"], stats["format_errors"], stats["connects"]),
+                         (1, 1, 0, 1))
+        self.assertEqual(self.board.sessions, 1)
+
+    def test_format_error_as_stop_is_requested(self):
+        # P12와 같은 경로의 다른 끝: 정지 요청 뒤 STOP을 보내기 전에 형식이 틀린 메시지가 옴. 형식 오류 1,
+        # 미확인 구간 1(viewer-core와 같음)이고 끝난 상태는 "정지", 이유가 남는다.
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            time.sleep(0.5)
+            self.client.stop(timeout=0)
+            link.conn.sendall(b"SDR\x00" + sdrp.pack_msg(sdrp.T_DATA, 3, data_payload(PKT))[4:])
+            link.wait_closed()
+
+        client = self.race_client(script)
+        self.assertTrue(wait_until(lambda: not client.running(), 8.0))
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED)
+        self.assertTrue(stats["reason"].startswith("정지 요청 중 형식 오류: magic"), stats["reason"])
+        self.assertEqual((stats["link_errors"], stats["unverified_gaps"], stats["format_errors"], stats["connects"]),
+                         (0, 1, 1, 1))
+        self.assertEqual(self.board.sessions, 1)
+
+    def test_board_finishes_without_stop_request(self):
+        # 정지를 요청하지 않았으면 보드가 끝낸 이유는 viewer-core와 같다("보드가 전송을 끝냄").
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.ack(sdrp.T_STOP)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: not client.running()))
+        stats = client.stats()
+        self.assertEqual((stats["state"], stats["reason"], stats["detail"]),
+                         (icd.STOPPED, "보드가 전송을 끝냄", "보드가 전송을 끝냄"))
+
+    def test_notice_and_reason(self):
+        # 안내 글자(notice: 접속 중인 주소)와 끝난 이유(reason)를 나눠 보관한다. detail은 reason, 없으면 notice.
+        port = free_port()
+        seen = []
+        client = self.client = self.make_client(port, on_state=lambda state: seen.append(self.client.stats()))
+        stats = client.stats()
+        self.assertEqual((stats["notice"], stats["reason"], stats["detail"]), ("", "", ""))
+        client.start()
+        self.assertTrue(wait_until(lambda: client.stats()["link_errors"] >= 1, 10.0))
+        self.assertTrue(client.stop(timeout=5.0))
+        connecting = [st for st in seen if st["state"] == icd.CONNECTING][0]
+        self.assertEqual((connecting["notice"], connecting["reason"]), ("127.0.0.1:{}".format(port), ""))
+        self.assertEqual(connecting["detail"], connecting["notice"])
+        failed = [st for st in seen if st["state"] == icd.DISCONNECTED][0]
+        self.assertEqual(failed["notice"], "")
+        self.assertTrue(failed["reason"])                     # 접속하지 못한 이유
+        self.assertEqual(failed["detail"], failed["reason"])
+        stats = client.stats()
+        self.assertEqual((stats["state"], stats["notice"], stats["reason"]), (icd.STOPPED, "", ""))
+
+    def test_on_state_from_receive_thread(self):
+        # (2) 바탕: 상태가 바뀔 때마다 수신 스레드에서 on_state를 부른다. 알릴 때 stats()가 이미 그 상태이고
+        # (잠금 밖에서 부르므로 stats()를 불러도 막히지 않는다), 끝난 상태를 알릴 때는 running()이 이미 False다.
+        seen = []
+
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+            link.wait_closed()
+
+        def on_state(state):
+            seen.append((state, threading.current_thread().name, self.client.running(), self.client.stats()["state"]))
+
+        client = self.start(script, on_state=on_state)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        self.assertTrue(client.stop())
+        states = [item[0] for item in seen]
+        self.assertEqual(states, [icd.CONNECTING, icd.CONFIGURING, icd.RECEIVING, icd.STOPPING, icd.STOPPED])
+        self.assertEqual(set(item[1] for item in seen), {"icd-rx"})
+        self.assertEqual([item[2] for item in seen], [True, True, True, True, False])
+        self.assertEqual([item[3] for item in seen], states)
+
 
 class ConfigBytesTest(unittest.TestCase):
     def test_config_message_matches_icd_layout(self):

@@ -31,8 +31,14 @@ def parse_args(argv=None):
                    help="FFT 크기(2의 거듭제곱). 창의 목록은 1024, 2048, 4096")
     p.add_argument("--navg", type=int, default=8, help="스펙트럼 평균 횟수")
     p.add_argument("--time-samples", type=int, default=2048, help="시간 파형에 그릴 샘플 수(256–16384)")
-    p.add_argument("--graphs", default=",".join(view.GRAPH_TITLES),
-                   help="처음에 켤 그래프(쉼표로 구분): spectrum, histogram, time. 빈 값이면 모두 끔")
+    p.add_argument("--graphs", default=",".join(view.DEFAULT_GRAPHS),
+                   help="처음에 켤 그래프(쉼표로 구분): {}. 빈 값이면 모두 끔".format(", ".join(view.GRAPH_ORDER)))
+    p.add_argument("--symbol-rate", default="",
+                   help="신호 정보: 심볼률(정수 sym/s). 비우면 없음(성상도는 받은 IQ, 눈 다이어그램은 안내 글)")
+    p.add_argument("--rolloff", default="0.35", help="신호 정보: 정합 필터의 롤오프(0.1–1.0, 0.01 간격)")
+    p.add_argument("--timing", default="0", help="신호 정보: 타이밍 오프셋(샘플, 0–sps-1)")
+    p.add_argument("--wf-min", default="-100", help="워터폴 색 범위의 최소(dBFS, -150–+10)")
+    p.add_argument("--wf-max", default="0", help="워터폴 색 범위의 최대(dBFS, -150–+10, 최소보다 큼)")
     p.add_argument("--start", action="store_true", help="창이 뜨자마자 수신을 시작한다")
     p.add_argument("--quiet", action="store_true", help="창에서 1초마다 상태 줄을 출력하지 않는다")
     p.add_argument("--no-gui", action="store_true", help="창 없이 받기만 한다(측정용)")
@@ -53,6 +59,23 @@ def parse_args(argv=None):
     unknown = [name for name in args.graphs if name not in view.GRAPH_TITLES]
     if unknown:
         p.error("--graphs에 알 수 없는 그래프: {}".format(", ".join(unknown)))
+    # 신호 정보와 워터폴 색 범위는 창의 입력 칸과 같은 함수로 검사한다(p.error는 여기서 끝낸다).
+    try:
+        args.symbol_rate = view.parse_symbol_rate(args.symbol_rate)
+    except ValueError as error:
+        p.error("--symbol-rate: {}".format(error))
+    try:
+        args.rolloff = view.parse_rolloff(args.rolloff)
+    except ValueError as error:
+        p.error("--rolloff: {}".format(error))
+    try:
+        args.timing = view.parse_timing(args.timing, view.sps_of(args.fs, args.symbol_rate))
+    except ValueError as error:
+        p.error("--timing: {}".format(error))
+    try:
+        args.wf_min, args.wf_max = view.parse_wf_range(args.wf_min, args.wf_max)
+    except ValueError as error:
+        p.error("--wf-min, --wf-max: {}".format(error))
     problem = icd.check_config(config_of(args))
     if problem:
         p.error(problem)

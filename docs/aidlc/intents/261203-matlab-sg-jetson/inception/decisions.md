@@ -31,6 +31,7 @@ PC (Windows, MATLAB R2026b)                        젯슨 (Jetson Nano 2GB)
 
 - **상태**: 승인
 - **날짜**: 2026-12-04
+- **개정**: 2026-12-04. 가상 보드의 TCP 연결을 MATLAB `tcpserver` 대신 .NET 소켓(`System.Net.Sockets`, MATLAB의 .NET 인터페이스)으로 만든다(사용자 결정, `construction/sg-app/implementation-questions.md` Q1의 답 A). `tcpserver`는 받는 쪽이 읽지 않아도 쓰기가 막히지 않고 MATLAB 메모리에 쌓아, 보낸 양으로 밀림과 무응답을 판단할 수 없었다(`construction/sg-app/measurements.md` 확인 P1, P2)
 
 ### 배경
 
@@ -56,7 +57,7 @@ PC (Windows, MATLAB R2026b)                        젯슨 (Jetson Nano 2GB)
 
 ### 영향
 
-- PC 프로그램: MATLAB `tcpserver`로 접속을 받는다. 명령을 읽어 상태를 바꾸고 응답하는 부분이 필요하다.
+- PC 프로그램: 가상 보드는 .NET 소켓으로 접속을 받고 비차단으로 쓴다(처음에는 MATLAB `tcpserver`. 개정 참고). 명령을 읽어 상태를 바꾸고 응답하는 부분이 필요하다. (고침)
 - PC 설정: Windows 방화벽에 포트 5000으로 들어오는 연결 규칙이 필요하다. 관리자 권한이 필요해 사용자가 한 번 직접 추가한다.
 - 젯슨 프로그램: 수신 설정을 입력받는 화면과, 명령을 보내고 응답을 확인하는 클라이언트가 필요하다.
 - 인터페이스 규격: `docs/interface.md`는 ICD를 가리키고, ICD에 없는 내용(ADR-02, ADR-03)만 적는다.
@@ -169,6 +170,7 @@ SG의 주파수 설정, 출력 켜기/끄기(FR-11), 성상도와 눈 다이어�
 - 기본값은 PC 자신(127.0.0.1)에서 오는 명령만 받는다. 젯슨 등 다른 기기에서 받으려면 설정에서 받을 주소를 바꾼다. 이때 Windows 방화벽에 들어오는 연결 규칙을 사용자가 직접 추가해야 한다.
 - 한 번에 클라이언트 하나만 받는다.
 - 명령 목록은 원격 명령 단위의 기능 설계(3.1)에서 정한다.
+- (덧붙임 2026-12-04) 서버를 `tcpserver`로 둘지 가상 보드처럼 .NET 소켓으로 둘지는 원격 명령 단위의 기능 설계(3.1)에서 정한다. `tcpserver`는 끊긴 직후 약 75–100 ms 동안 새 접속을 받지 않고 입력 버퍼가 연결 사이에 이어진다(`construction/sg-app/measurements.md` 확인 P2)
 
 ### 검토한 대안
 

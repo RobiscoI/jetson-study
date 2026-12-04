@@ -4,6 +4,7 @@
   QT_QPA_PLATFORM=offscreen PYTHONPATH=<pyqtgraph를 푼 폴더> python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v
 QT_QPA_PLATFORM이 없으면 이 시험이 offscreen으로 정한다(모니터에 창을 띄우지 않는다).
 """
+import json
 import os
 import sys
 import threading
@@ -25,15 +26,32 @@ from iqviewer import __main__ as cli  # noqa: E402
 from iqviewer import client as icd  # noqa: E402
 from iqviewer import view  # noqa: E402
 
+VECTOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared",
+                          "test-vectors", "sg-signals")
+REJECT_FS = 2000000          # 가짜 보드가 거부하는 샘플률(viewer-core 통합 시험에서 거부된 조작을 흉내)
+
+
+def qpsk_vector():
+    """시험 벡터 qpsk-sps4-r035(1 MS/s, 심볼률 250,000) -> int16 (n, 2)."""
+    with open(os.path.join(VECTOR_DIR, "qpsk-sps4-r035.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    return np.fromfile(os.path.join(VECTOR_DIR, meta["iq_file"]), dtype="<i2").reshape(-1, 2)
+
 
 class FakeClient(object):
-    """IcdClient 대신 쓰는 가짜. 받은 설정으로 +100 kHz, -10 dBFS 톤(RX1)과 0(RX2)을 돌려준다."""
+    """IcdClient 대신 쓰는 가짜. 받은 설정으로 +100 kHz, -10 dBFS 톤(RX1)과 0(RX2)을 돌려준다.
 
-    def __init__(self, host, port, config):
+    샘플률이 REJECT_FS이면 보드가 설정을 거부한 것처럼 "설정 거부"로 끝난다. on_state는 IcdClient와
+    같이 받아 두고, end_in_thread()가 다른 스레드에서 부른다.
+    """
+
+    def __init__(self, host, port, config, on_state=None):
         self.host, self.port, self.config = host, port, dict(config)
+        self.on_state = on_state
         self.channels = {1: [0], 2: [1], 3: [0, 1]}[config["ch_mask"]]
         self.started = threading.Event()
         self.stopped = False
+        self.rejected = config["fs_hz"] == REJECT_FS
         n = np.arange(1 << 16)
         phase = 2.0 * np.pi * 100000.0 * n / config["fs_hz"]
         amp = 32767.0 * 10.0 ** (-10.0 / 20.0)
@@ -47,12 +65,26 @@ class FakeClient(object):
         return True
 
     def running(self):
-        return self.started.is_set() and not self.stopped
+        return self.started.is_set() and not self.stopped and not self.rejected
+
+    def end_in_thread(self):
+        """수신 스레드가 끝난 것처럼: 다른 스레드에서 "정지"로 바꾸고 on_state로 알린다(창의 타이머와 무관)."""
+        def finish():
+            self.stopped = True
+            if self.on_state is not None:
+                self.on_state(icd.STOPPED)
+
+        thread = threading.Thread(target=finish)
+        thread.start()
+        thread.join()
 
     def stats(self):
         state = icd.STOPPED if self.stopped else icd.RECEIVING
-        return dict(state=state, detail="", idle_s=0.0, connects=1, samples=len(self.iq), bytes=0, data_msgs=0,
-                    lost_samples=0, order_errors=0, format_errors=0, link_errors=0, unverified_gaps=0,
+        detail = ""
+        if self.rejected:
+            state, detail = icd.REJECTED, "보드가 설정을 거부함: EINVAL (-22)"
+        return dict(state=state, detail=detail, idle_s=0.0, connects=1, samples=len(self.iq), bytes=0,
+                    data_msgs=0, lost_samples=0, order_errors=0, format_errors=0, link_errors=0, unverified_gaps=0,
                     stream_samples=0, stream_id=1, time=0.0, config=dict(self.config))
 
     def snapshot(self, count, channel=0):
@@ -74,8 +106,8 @@ class WindowSmokeTest(unittest.TestCase):
     def make(self, argv):
         self.made = []
 
-        def factory(host, port, config):
-            client = FakeClient(host, port, config)
+        def factory(host, port, config, on_state=None):
+            client = FakeClient(host, port, config, on_state)
             self.made.append(client)
             return client
 
@@ -152,6 +184,161 @@ class WindowSmokeTest(unittest.TestCase):
         self.assertEqual(len(self.made), 1)
         self.assertTrue(win.plots[view.HISTOGRAM].isHidden())
         self.assertFalse(win.checks[view.HISTOGRAM].isChecked())
+
+    # ---- viewer-mod -------------------------------------------------------------------
+
+    def spectrum_x_range(self, win):
+        return [round(v) for v in win.plots[view.SPECTRUM].getViewBox().viewRange()[0]]
+
+    def test_rejected_config_keeps_axis_and_text(self):
+        # (1): 거부된 설정으로 가로축과 "수신 설정"이 바뀌지 않는다. 처음에는 시작할 때의 기본, 받아들인 적이
+        # 있으면 마지막으로 받아들인 설정. 상태 칸에 거부된 설정과 이유를 보인다.
+        win = self.make([])
+        default = view.config_text(win.shown_config.default)
+        win.f_fs.setEditText("2 MS/s")
+        win.on_start()
+        win.refresh()
+        labels = [label.text() for label in win.m_labels]
+        self.assertEqual(labels[1], default)
+        self.assertEqual(self.spectrum_x_range(win), [-500000, 500000])
+        self.assertTrue(labels[0].startswith(icd.REJECTED + " | 보드가 설정을 거부함"), labels[0])
+        self.assertIn("거부된 설정: 중심 915.000000 MHz, 2 MS/s", labels[0])
+        self.assertTrue(win.b_start.isEnabled())
+        win.f_fs.setEditText("1 MS/s")
+        win.f_fc.setText("915.1")
+        win.on_start()
+        win.refresh()                                         # 받아들임: 축과 글자를 바꾼다
+        accepted = view.config_text(self.made[-1].config)
+        self.assertEqual(win.m_labels[1].text(), accepted)
+        self.assertEqual(win.settings.fc_hz, 915100000)
+        win.on_stop()
+        win.refresh()
+        win.f_fs.setEditText("2 MS/s")
+        win.f_fc.setText("915.2")
+        win.on_start()
+        win.refresh()
+        self.assertEqual(win.m_labels[1].text(), accepted)    # 마지막으로 받아들인 설정
+        self.assertEqual((win.settings.fc_hz, win.settings.fs_hz), (915100000, 1000000))
+        self.assertEqual(self.spectrum_x_range(win), [-500000, 500000])
+        self.assertIn("거부된 설정: 중심 915.200000 MHz, 2 MS/s", win.m_labels[0].text())
+        axis = win.plots[view.SPECTRUM].getAxis("bottom")
+        self.assertEqual(axis.tickStrings([0.0], 1.0, 100000.0), ["915.1"])   # 눈금도 받아들인 중심
+
+    def test_start_released_by_state_signal(self):
+        # (2): 수신 스레드가 끝나면 화면 타이머를 기다리지 않고, 사건 처리만으로 [시작]이 풀린다.
+        win = self.make([])
+        win.timer.stop()                                      # 화면 갱신을 돌리지 않는다
+        win.on_start()
+        self.assertFalse(win.b_start.isEnabled())
+        self.made[0].end_in_thread()
+        self.assertFalse(win.b_start.isEnabled())             # 아직 사건을 처리하지 않았다
+        self.app.processEvents()
+        self.assertTrue(win.b_start.isEnabled())
+        self.assertFalse(win.b_stop.isEnabled())
+        self.assertTrue(win.f_fc.isEnabled())
+        win.on_start()                                        # 바로 다시 시작할 수 있다
+        self.assertEqual(len(self.made), 2)
+
+    def test_signal_info_fields(self):
+        win = self.make(["--symbol-rate", "250000", "--rolloff", "0.5", "--timing", "1"])
+        self.assertEqual((win.f_symbol_rate.text(), win.f_rolloff.text(), win.f_timing.text()), ("250000", "0.50", "1"))
+        self.assertEqual(win.settings.signal.symbol_rate, 250000)
+        win.f_symbol_rate.setText("abc")
+        win.f_rolloff.setText("1.2")
+        errors = win.on_signal_info()                         # 틀린 칸은 이유를 보이고 이전 값을 쓴다
+        self.assertEqual([e.split(":")[0] for e in errors], ["심볼률", "롤오프"])
+        self.assertEqual(win.signal_error.text(), "\n".join(errors))
+        self.assertEqual((win.settings.signal.symbol_rate, win.settings.signal.rolloff), (250000, 0.5))
+        win.f_symbol_rate.setText("")
+        win.f_rolloff.setText("0.35")
+        win.f_symbol_rate.editingFinished.emit()              # Enter나 다른 칸으로 옮김
+        self.assertEqual(win.signal_error.text(), "")
+        self.assertEqual((win.settings.signal.symbol_rate, win.settings.signal.rolloff), (None, 0.35))
+
+    def test_waterfall_range_field(self):
+        win = self.make(["--wf-min", "-110", "--wf-max", "-10"])
+        self.assertEqual(win.wf_levels, (-110.0, -10.0))
+        win.f_wf_min.setText("0")
+        win.f_wf_max.setText("-10")
+        self.assertTrue(win.on_wf_range())                    # 최소 >= 최대는 거절, 이전 범위를 쓴다
+        self.assertTrue(win.display_error.text().startswith("워터폴 색 범위: "), win.display_error.text())
+        self.assertEqual(win.wf_levels, (-110.0, -10.0))
+        win.f_wf_min.setText("-120")
+        win.f_wf_max.setText("-20")
+        self.assertEqual(win.on_wf_range(), "")
+        self.assertEqual(win.display_error.text(), "")
+        self.assertEqual(win.wf_levels, (-120.0, -20.0))
+
+    def test_all_graphs_draw(self):
+        # FR-25: 신호 정보 없이 6개를 모두 켜도 오류 없이 그리거나 안내 글을 보인다. 배치는 4줄.
+        win = self.make(["--graphs", ",".join(view.GRAPH_ORDER)])
+        for name, row, col, rowspan, colspan in view.layout_positions(list(view.GRAPH_ORDER)):
+            index = win.grid.indexOf(win.plots[name])
+            self.assertEqual(tuple(win.grid.getItemPosition(index)), (row, col, rowspan, colspan), name)
+        win.on_start()
+        for _ in range(3):
+            win.refresh()
+        self.assertEqual(win.m_labels[5].text(), "2,048점(받은 IQ)")
+        self.assertEqual(len(win.c_const.data), 2048)
+        self.assertEqual(win.t_eye[0].textItem.toPlainText(), "심볼률 입력 필요")
+        self.assertEqual(win.wf_image.image.shape, (256, 1024))
+        self.assertEqual(win.last_results[view.WATERFALL]["rows"], 3)
+        # 심볼률을 넣으면 다음 갱신부터 심볼 시점의 점과 눈을 그린다(가짜 보드의 IQ를 QPSK 벡터로 바꿈).
+        self.made[0].iq = qpsk_vector()
+        win.f_symbol_rate.setText("250000")
+        self.assertEqual(win.on_signal_info(), [])
+        win.refresh()
+        self.assertEqual(win.last_results[view.CONSTELLATION]["mode"], "symbols")
+        self.assertTrue(win.m_labels[5].text().endswith("점(심볼)"), win.m_labels[5].text())
+        self.assertGreater(len(win.c_eye[0].xData), 0)
+        self.assertEqual(win.t_eye[0].textItem.toPlainText(), "")
+        win.f_symbol_rate.setText("300000")                   # sps 3.33: 점을 그리지 않고 이유를 보인다
+        win.on_signal_info()
+        win.refresh()
+        self.assertEqual(win.t_const.textItem.toPlainText(), "심볼률이 샘플률과 맞지 않음: sps = 3.33")
+        self.assertEqual(len(win.c_const.data), 0)
+        win.on_stop()
+        win.refresh()                                         # 수신 중이 아니면 비운다
+        self.assertEqual(len(win.c_const.data), 0)
+        self.assertEqual(win.t_const.textItem.toPlainText(), "")
+        self.assertIsNone(win.c_eye[0].xData)
+
+    def test_paint_all_graphs(self):
+        # 그리기(paint)까지 거쳐도 예외가 없다: 워터폴 이미지(색표·색 범위), NaN으로 이은 눈 다이어그램 선,
+        # 성상도 점. 화면은 offscreen이다. 그리는 중의 예외는 PyQt가 sys.excepthook으로 넘기므로 모아서 본다.
+        caught = []
+        hook = sys.excepthook
+        sys.excepthook = lambda kind, value, tb: caught.append(repr(value))
+        self.addCleanup(setattr, sys, "excepthook", hook)
+        win = self.make(["--graphs", ",".join(view.GRAPH_ORDER), "--symbol-rate", "250000"])
+        win.timer.stop()
+        win.on_start()
+        self.made[0].iq = qpsk_vector()
+        for _ in range(3):
+            win.refresh()
+        win.show()
+        self.app.processEvents()
+        image = win.grab()
+        self.assertFalse(image.isNull())
+        self.assertEqual(win.last_results[view.EYE]["status"], "ok")
+        self.assertEqual(caught, [])
+
+    def test_new_graphs_toggle(self):
+        # FR-38: 새 그래프를 끄면 숨기고 계산하지 않으며, 다시 켜면 다음 갱신에서 계산한다.
+        win = self.make(["--graphs", ",".join(view.GRAPH_ORDER)])
+        win.on_start()
+        win.refresh()
+        for name in (view.WATERFALL, view.CONSTELLATION, view.EYE):
+            win.checks[name].setChecked(False)
+            self.assertTrue(win.plots[name].isHidden())
+            win.refresh()
+            self.assertNotIn(name, win.last_results)
+            win.checks[name].setChecked(True)
+            self.assertFalse(win.plots[name].isHidden())
+            win.refresh()
+            self.assertIn(name, win.last_results)
+            if name == view.WATERFALL:
+                self.assertEqual(win.last_results[name]["rows"], 1)    # 다시 켜면 비우고 새로 쌓는다
 
 
 if __name__ == "__main__":
