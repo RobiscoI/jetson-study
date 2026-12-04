@@ -48,9 +48,9 @@
 
 #### sg-signals (B2)
 
-- [ ] 3.1 기능 설계
-- [ ] 3.2 비기능 설계
-- [ ] 3.3 구현 계획
+- [?] 3.1 기능 설계
+- [?] 3.2 비기능 설계
+- [?] 3.3 구현 계획
 - [ ] 3.4 구현
 
 #### sg-app (B2)
@@ -60,11 +60,11 @@
 - [ ] 3.3 구현 계획
 - [ ] 3.4 구현
 
-#### viewer-core (B3)
+#### viewer-core (B3, 사용자 요청으로 `sg-signals`와 함께 진행)
 
-- [ ] 3.1 기능 설계
-- [ ] 3.2 비기능 설계
-- [ ] 3.3 구현 계획
+- [?] 3.1 기능 설계
+- [?] 3.2 비기능 설계
+- [?] 3.3 구현 계획
 - [ ] 3.4 구현
 
 #### viewer-mod (B3)
@@ -94,23 +94,23 @@
 
 ## 현재 상태
 
-- **현재 단계**: `sg-signals`의 3.1 기능 설계 (시작 전)
-- **다음 단계**: `sg-signals`의 3.2–3.3
-- **대기 중인 결정**: 없음. 지원 샘플률에 5 MS/s를 넣을지는 답이 없어 지금 목록(0.25, 0.5, 1, 2 MS/s)을 유지한다. 필요하면 나중에 정한다
-- **마지막 갱신**: 2026-12-04T09:30+09:00
+- **현재 단계**: `sg-signals`와 `viewer-core`의 3.1–3.3 (승인 대기)
+- **다음 단계**: 승인되면 두 단위의 3.4 구현(함께 진행)
+- **대기 중인 결정**: 두 단위의 3.1–3.3 승인. 함께 확인받을 것: 사용자 요청("병렬적으로 젯슨 SG 생성")의 해석(두 단위를 함께 진행), `sg-signals`의 RRC 길이 20심볼, `SgSettings.RfOn` 기본값 꺼짐, 표시기의 `--start`(주지 않으면 정지 상태로 기다림). 지원 샘플률에 5 MS/s를 넣을지는 답이 없어 지금 목록(0.25, 0.5, 1, 2 MS/s)을 유지한다
+- **마지막 갱신**: 2026-12-04T10:20+09:00
 
 ## 이어서 할 일
 
 <!-- 다음 세션이 바로 이어갈 수 있도록 마지막으로 끝낸 단계, 다음 행동, 아직 완성하지 않은 산출물을 적습니다. -->
 
-- 마지막으로 끝낸 것: `stream-skeleton`의 3.4 구현 승인(2026-12-04). 결과는 `construction/stream-skeleton/measurements.md`.
+- 마지막으로 끝낸 것: `sg-signals`와 `viewer-core`의 3.1–3.3 작성(2026-12-04 10:20, 승인 대기). 산출물은 `construction/sg-signals/design.md`, `construction/viewer-core/design.md`, 질문과 답은 각 폴더의 `design-questions.md`.
 - 다음 행동:
-  1. git: 첫 커밋(`7985ef5`) 이후의 변경을 커밋하고 개인 GitHub에 공개 저장소로 올린다(사용자 결정, 2026-12-04). SDR 폴더에서 연 세션에서는 사용자가 명령을 실행한다. 이 폴더에서 연 세션이면 규칙대로 AI 도우미가 커밋한다.
-  2. 팀 SDR 저장소: ICD에서 확인할 곳(`docs/interface.md`의 "팀에 확인할 것")을 팀에 묻는다. 코드는 ICD의 답이 나온 뒤 `/port-to-sdr`로 옮길지 정한다. 팀 저장소의 Issue #4(이 작업을 처음 SDR에서 시작할 때 만든 것)를 어떻게 할지 사용자가 정한다.
-  3. 참조 구현(`wireless-dsp-learning-hub`의 `jetson/labs/sdrp/python/`): `board_sim.py`, `pc_client.py`가 받는 `seq`를 2^32에서 되돌리지 않는다. 고친다면 그 저장소에서 고치고 이 저장소로 다시 가져온다(`sw/shared/sdrp/README.md`의 해시도 고침).
-  4. `sg-signals`의 3.1 기능 설계를 시작한다(`inception/units.md`의 범위). 시작하기 전에 `/jetson-preflight`로 젯슨 상태를 확인한다.
+  1. 두 단위의 3.1–3.3 승인을 받는다. 수정 요청이면 그 단위를 `[R]`로 바꾸고 고친다.
+  2. 승인되면 두 단위의 3.4를 함께 진행한다. `sg-signals`는 PC의 MATLAB, `viewer-core`는 PC(Python 3.12, 화면 없는 부분)와 젯슨. `viewer-core`의 FR-33·FR-34 통합 시험은 `run_signal_board`가 생긴 뒤에 한다.
+  3. (이어짐) 팀 SDR 저장소: ICD에서 확인할 곳(`docs/interface.md`의 "팀에 확인할 것")을 팀에 묻는다. 팀 저장소의 Issue #4(열림)를 어떻게 할지 사용자가 정한다. SDR 로컬 `main`이 `origin/main`보다 13개 뒤다(사용자가 정리).
+  4. (이어짐) 참조 구현(`wireless-dsp-learning-hub`의 `jetson/labs/sdrp/python/`): `board_sim.py`, `pc_client.py`가 받는 `seq`를 2^32에서 되돌리지 않는다. 고친다면 그 저장소에서 고치고 이 저장소로 다시 가져온다(`sw/shared/sdrp/README.md`의 해시도 고침).
 - 시험 도구: 세션 임시 폴더의 `link_common.py`, `link_m1.py`, `link_m2.py`, `link_integ.py`(저장소 밖이라 없어질 수 있다. 다음 단위에서 PC ↔ 젯슨 시험을 자주 하게 되면 `tools/`에 넣을지 정한다).
 - 젯슨에 둔 것: `~/jetson-study/sw/`(코드, PC와 해시 같음), `~/jetson-study/output/run-001`–`008`(결과, PC로 모두 가져옴), `~/jetson-study/vendor/`(pyqtgraph `.deb`와 풀어 놓은 폴더. ADR-06에 따라 계속 둔다).
 - PC에 둔 것: `output/run-001`–`008`(젯슨에서 가져옴. 002는 없음), `output/pc-run-001`, `pc-run-005`–`008`. 방화벽 규칙 "SDRP 5000 (Jetson USB)"(사용자가 추가).
-- 이번 세션에서 쓰지 못한 것: `result-reviewer` 에이전트와 훅(SDR 폴더에서 연 세션이라 적용되지 않음).
-- git: 이 저장소는 AI 도우미가 `main`에 커밋하고 push한다(`docs/aidlc/rules.md`). 단, SDR 폴더에서 연 세션에서는 git 차단 규칙 때문에 커밋할 수 없어 사용자에게 명령을 안내한다. 2026-12-04 09:30 현재 첫 커밋(`7985ef5`) 이후의 변경은 모두 커밋되지 않았고, 원격 저장소도 아직 없다.
+- 이 저장소에서 연 세션(2026-12-04 09:50부터)에서는 훅과 `result-reviewer`, `icd-checker` 에이전트를 쓸 수 있다.
+- git: 이 저장소는 AI 도우미가 `main`에 커밋하고 push한다(`docs/aidlc/rules.md`). 원격은 GitHub 공개 저장소 `RobiscoI/jetson-study`. 3.1–3.3 설계 초안은 사용자 요청("진행 완료하면 git push해줘")으로 승인 전에 커밋해 올렸다.
