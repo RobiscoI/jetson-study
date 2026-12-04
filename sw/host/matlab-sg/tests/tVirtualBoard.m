@@ -211,6 +211,48 @@ classdef tVirtualBoard < matlab.unittest.TestCase
             end
         end
 
+        function signalSourceDataMatchesDirectOutput(tc)
+            % sg-signals: SignalSource(QPSK)를 끼운 가상 보드가 보낸 DATA의 샘플이 같은 설정의
+            % SignalSource를 직접 부른 결과와 같다. 두 채널을 요청해 두 채널이 같은지도 본다.
+            settings = SgSettings();
+            settings.Waveform = "digital";
+            settings.Modulation = "qpsk";
+            settings.SymbolRate = 25000;                % fs 250 kS/s에서 sps 10
+            settings.RfHz = tc.Fc + 25000;
+            settings.RfOn = true;
+            tc.closeAll();
+            tc.Source = SignalSource(settings);
+            tc.Board = [];
+            for attempt = 1:5   %#ok<NASGU>
+                tc.Port = 49152 + randi(16000);
+                try
+                    tc.Board = VirtualBoard(tc.Source, "127.0.0.1", tc.Port);
+                    break
+                catch
+                end
+            end
+            tc.assertNotEmpty(tc.Board);
+            tc.Board.Verbose = false;
+            tc.connect();
+
+            tc.sendConfig(chMask = 3);
+            tc.verifyAck(tc.readMessage(), 0, sdrp.Type.Config, sdrp.Status.Ok);
+            tc.sendCommand(sdrp.Type.Start, typecast(uint32(3), 'uint8'));
+            tc.verifyAck(tc.readMessage(), 1, sdrp.Type.Start, sdrp.Status.Ok);
+            reference = SignalSource(settings);
+            reference.reset(tc.Fc, tc.Fs);
+            for k = 0:2
+                m = tc.readMessage();
+                tc.assertEqual(m.type, double(sdrp.Type.Data));
+                d = tVirtualBoard.parseData(m);
+                tc.verifyEqual([d.firstSample, d.numCh, d.nSamples], [k * tc.Pkt, 2, tc.Pkt]);
+                want = reference.step(tc.Pkt);
+                tc.verifyGreaterThan(max(abs(double(want(:)))), 0);
+                tc.verifyEqual(d.iq(:, 1:2), want);
+                tc.verifyEqual(d.iq(:, 3:4), want);
+            end
+        end
+
         function secondChannelAlone(tc)
             tc.sendConfig(chMask = 2);
             tc.verifyAck(tc.readMessage(), 0, sdrp.Type.Config, sdrp.Status.Ok);
