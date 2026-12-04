@@ -48,10 +48,10 @@
 
 #### sg-signals (B2)
 
-- [?] 3.1 기능 설계
-- [?] 3.2 비기능 설계
-- [?] 3.3 구현 계획
-- [ ] 3.4 구현
+- [x] 3.1 기능 설계
+- [x] 3.2 비기능 설계
+- [x] 3.3 구현 계획
+- [-] 3.4 구현
 
 #### sg-app (B2)
 
@@ -62,10 +62,10 @@
 
 #### viewer-core (B3, 사용자 요청으로 `sg-signals`와 함께 진행)
 
-- [?] 3.1 기능 설계
-- [?] 3.2 비기능 설계
-- [?] 3.3 구현 계획
-- [ ] 3.4 구현
+- [x] 3.1 기능 설계
+- [x] 3.2 비기능 설계
+- [x] 3.3 구현 계획
+- [-] 3.4 구현
 
 #### viewer-mod (B3)
 
@@ -94,19 +94,19 @@
 
 ## 현재 상태
 
-- **현재 단계**: `sg-signals`와 `viewer-core`의 3.1–3.3 (승인 대기)
-- **다음 단계**: 승인되면 두 단위의 3.4 구현(함께 진행)
-- **대기 중인 결정**: 두 단위의 3.1–3.3 승인. 함께 확인받을 것: 사용자 요청("병렬적으로 젯슨 SG 생성")의 해석(두 단위를 함께 진행), `sg-signals`의 RRC 길이 20심볼, `SgSettings.RfOn` 기본값 꺼짐, 표시기의 `--start`(주지 않으면 정지 상태로 기다림). 지원 샘플률에 5 MS/s를 넣을지는 답이 없어 지금 목록(0.25, 0.5, 1, 2 MS/s)을 유지한다
-- **마지막 갱신**: 2026-12-04T10:20+09:00
+- **현재 단계**: `sg-signals`와 `viewer-core`의 3.4 구현 (진행 중, 함께 진행)
+- **다음 단계**: 두 단위의 3.4 승인 요청. 그다음 `sg-app`(B2)과 `viewer-mod`(B3)의 3.1
+- **대기 중인 결정**: 없음. 지원 샘플률에 5 MS/s를 넣을지는 답이 없어 지금 목록(0.25, 0.5, 1, 2 MS/s)을 유지한다
+- **마지막 갱신**: 2026-12-04T10:31+09:00
 
 ## 이어서 할 일
 
 <!-- 다음 세션이 바로 이어갈 수 있도록 마지막으로 끝낸 단계, 다음 행동, 아직 완성하지 않은 산출물을 적습니다. -->
 
-- 마지막으로 끝낸 것: `sg-signals`와 `viewer-core`의 3.1–3.3 작성(2026-12-04 10:20, 승인 대기). 산출물은 `construction/sg-signals/design.md`, `construction/viewer-core/design.md`, 질문과 답은 각 폴더의 `design-questions.md`.
+- 마지막으로 끝낸 것: `sg-signals`와 `viewer-core`의 3.1–3.3 승인(2026-12-04 10:30). 3.4를 시작함. 산출물은 `construction/sg-signals/design.md`, `construction/viewer-core/design.md`, 질문과 답은 각 폴더의 `design-questions.md`.
 - 다음 행동:
-  1. 두 단위의 3.1–3.3 승인을 받는다. 수정 요청이면 그 단위를 `[R]`로 바꾸고 고친다.
-  2. 승인되면 두 단위의 3.4를 함께 진행한다. `sg-signals`는 PC의 MATLAB, `viewer-core`는 PC(Python 3.12, 화면 없는 부분)와 젯슨. `viewer-core`의 FR-33·FR-34 통합 시험은 `run_signal_board`가 생긴 뒤에 한다.
+  1. (끝남) 두 단위의 3.1–3.3 승인.
+  2. 두 단위의 3.4를 함께 진행한다(보조 에이전트 둘이 단위마다 하나씩). `sg-signals`는 PC의 MATLAB, `viewer-core`는 PC(Python 3.12, 화면 없는 부분)와 젯슨. `viewer-core`의 FR-33·FR-34 통합 시험은 `run_signal_board`가 생긴 뒤에 한다.
   3. (이어짐) 팀 SDR 저장소: ICD에서 확인할 곳(`docs/interface.md`의 "팀에 확인할 것")을 팀에 묻는다. 팀 저장소의 Issue #4(열림)를 어떻게 할지 사용자가 정한다. SDR 로컬 `main`이 `origin/main`보다 13개 뒤다(사용자가 정리).
   4. (이어짐) 참조 구현(`wireless-dsp-learning-hub`의 `jetson/labs/sdrp/python/`): `board_sim.py`, `pc_client.py`가 받는 `seq`를 2^32에서 되돌리지 않는다. 고친다면 그 저장소에서 고치고 이 저장소로 다시 가져온다(`sw/shared/sdrp/README.md`의 해시도 고침).
 - 시험 도구: 세션 임시 폴더의 `link_common.py`, `link_m1.py`, `link_m2.py`, `link_integ.py`(저장소 밖이라 없어질 수 있다. 다음 단위에서 PC ↔ 젯슨 시험을 자주 하게 되면 `tools/`에 넣을지 정한다).
