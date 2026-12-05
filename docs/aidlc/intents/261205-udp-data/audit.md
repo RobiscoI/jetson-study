@@ -162,3 +162,23 @@
 - **결정한 사람**: AI 도우미 (절차에 따름)
 
 ---
+
+## 단계 시작
+
+- **시각**: 2026-12-05T20:01+09:00
+- **사건**: 단계 시작
+- **단계**: 3.1–3.3 `sdrp-udp`
+- **내용**: 2.4–2.5 산출물을 커밋(`88e2dbc`)하고 push한 뒤 시작. 단계를 시작하며 팀 SDR 저장소를 다시 봤다(19:57, main `0e0ad1d` 그대로, 열린 것은 PR #6과 Issue #5뿐, 댓글 0). 작업 261203처럼 기능 설계, 비기능 설계, 구현 계획을 `construction/sdrp-udp/design.md` 하나에 쓰고 함께 승인받는다. 코드는 3.3 승인 뒤에 쓴다.
+- **결정한 사람**: AI 도우미 (절차에 따름)
+
+---
+
+## 승인
+
+- **시각**: 2026-12-05T20:19+09:00 (사용자 메시지를 받은 뒤 처음 `date`로 확인한 시각)
+- **사건**: 승인
+- **단계**: 3.1–3.3 `sdrp-udp`
+- **내용**: `construction/sdrp-udp/design.md`(기능 설계, 비기능 설계, 구현 계획)를 승인. 만드는 것: MATLAB `+sdrp/`의 TRANSPORT 상수와 만들기·읽기·값 검사, 채널 수별 `pkt_samples` 상한(1채널 360, 2채널 180), Python 새 파일 `sw/shared/sdrp/sdrp_udp.py`(같은 것과 `judge_seq`), 공유 시험 벡터(TRANSPORT 11개, ACK 0x13 네 개, 제안 6절의 예), 시험(`tSdrpPacket`, `tests/test_udp.py`), README와 `docs/interface.md`. 승인 요청 때 알린 AI 도우미의 결정 8가지도 확인: 값 검사를 이 단위에 둠, 만드는 함수는 필드 범위만 봄, 크기 한도는 IPv4만, `seq` 판정은 Python에만, 벡터는 기존 파일에 더하고 `test_vectors.py`는 그대로, 시험은 HEAD를 푼 임시 폴더에서, `docs/interface.md`는 `sg-scpi` 커밋 뒤, 결과는 `measurements.md`. 승인과 함께 설계를 커밋한다.
+- **결정한 사람**: 사용자 (이번 대화의 "승인")
+
+---

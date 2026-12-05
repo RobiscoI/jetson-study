@@ -44,9 +44,9 @@
 
 #### sdrp-udp (B1, 공유 통신 형식: MATLAB `+sdrp/`, `sdrp_udp.py`, 시험 벡터)
 
-- [ ] 3.1 기능 설계
-- [ ] 3.2 비기능 설계
-- [ ] 3.3 구현 계획
+- [x] 3.1 기능 설계
+- [x] 3.2 비기능 설계
+- [x] 3.3 구현 계획
 - [ ] 3.4 구현
 
 #### viewer-udp (B2, 젯슨 표시기와 UDP 시험 상대)
@@ -76,10 +76,10 @@
 
 ## 현재 상태
 
-- **현재 단계**: 2.4–2.5 완료(19:56 무렵 승인). 다음은 `sdrp-udp`(B1)의 3.1–3.3
-- **다음 단계**: `sdrp-udp`의 3.1–3.3을 `construction/sdrp-udp/design.md`에 쓰고 함께 승인받는다(작업 261203과 같음). 코드는 3.3 승인 뒤에 쓴다
+- **현재 단계**: `sdrp-udp`(B1)의 3.1–3.3 완료(20:19 무렵 승인). 다음은 3.4
+- **다음 단계**: 승인되면 설계를 커밋하고 `sdrp-udp`의 3.4(코드, 벡터, 시험, `measurements.md`)를 시작한다. `docs/interface.md`는 다른 세션의 `sg-scpi` 커밋 뒤에 고친다
 - **대기 중인 결정**: 없음
-- **마지막 갱신**: 2026-12-05T19:57+09:00
+- **마지막 갱신**: 2026-12-05T20:19+09:00
 
 ## 이어서 할 일
 
@@ -89,6 +89,7 @@
 - 2.2(14:09 시작): 설계 전 확인으로 팀 SDR 저장소 main을 다시 봤다(`0e0ad1d` 그대로, PR #6과 Issue #5 열림, Issue #5 댓글 0. 14:07 GitHub API). Q1–Q3을 물었고 사용자가 15:38 무렵 "모두 권장"으로 답했다(Q1 A, Q2 A, Q3 A·B·C·D). `inception/requirements.md`를 썼다(FR-01–FR-27, NFR-01–NFR-11, 가정·질문 A-01–A-11). 제안 원고의 권장값은 출처를 달아 옮겼고, MATLAB에서 지키기 어려운 값(keepalive 시간 A-07, 10 ms 버스트 A-08)이 나오면 3.1–3.2에서 다시 묻는다. 승인 때 확인할 가정: A-01(SG의 "UDP 허용"은 꺼진 채 시작), A-02(연결이 있는 동안 잠금), A-03(UDP를 고르면 표시기 블록 크기 기본값을 한도로), A-04(NFR-01의 손실 0은 잃은 데이터그램과 SG 건너뜀 모두 0, SG와 표시기를 조작하지 않는 동안). 2.3에서 정할 것: UDP 코드와 시험 상대를 둘 곳(A-10, 공유 세 파일은 여기서 고치지 않는 규칙), SG가 보내는 간격(NFR-08). 16:24 무렵 사용자가 "승인"(가정 A-01–A-04 확인 포함).
 - 2.3(16:32 시작): 팀 SDR 저장소 main 다시 확인(`0e0ad1d` 그대로, 열린 것은 PR #6과 Issue #5뿐. 16:26–16:32 사이 GitHub API). `inception/decisions.md` 초안: ADR-01(명령은 TCP, DATA만 UDP. 작업 시작 때의 결정을 기록으로 옮김), ADR-02(Python 쪽 UDP 코드를 둘 곳, Q1), ADR-03(SG의 UDP 송신은 .NET UDP 소켓), ADR-04(SG는 MATLAB timer로 10 ms 분량씩 보냄. 3.2에서 PC로 재고 NFR-01과 부딪히면 다시 물음), ADR-05(표시기는 수신 스레드 하나에서 select로 TCP·UDP를 함께 기다림). 다른 세션이 `sg-scpi`(작업 261203, B4)의 기능 설계를 시작했고(그쪽 `construction/sg-scpi/design-questions.md`), 그 Q1 A는 `SgApp`의 timer가 50 ms마다 원격 명령을 먼저 읽게 한다. 같은 `SgApp.m`의 timer 처리를 이 작업(ADR-04)도 고치므로 2.5에서 순서와 합치는 방법을 정한다. Q1은 16:35 무렵 A(사용자: "A (권장)")로 답을 받아 ADR-02에 반영했다(`sw/shared/sdrp/sdrp_udp.py` 새 파일, UDP 시험 상대는 표시기 시험 폴더). 16:35 무렵 다른 세션이 `sg-scpi` 설계 승인을 요청했다며 순서를 물어 왔다. 그쪽 3.4에서 `SgApp.m`(실행 인수 `ScpiAddress`·`ScpiPort`, `onTick`에서 `scpi.step()`을 `board.step()`보다 먼저, 연결 영역에 "원격 명령" 줄, `statusSnapshot`의 `Scpi*`, `close()`), `README.md`, `docs/interface.md`, `docs/architecture.md`를 고친다. 이 작업의 코드는 작업 단위별 3.3 승인 뒤라 그쪽보다 늦을 것으로 보여, 그쪽이 먼저 고치고 커밋하면 이쪽은 3.1 전에 그 변경을 다시 읽는 것으로 답했다(확정은 2.5, 사용자 승인). 16:37 무렵 다른 세션이 받아들였다고 알려 왔다: `sg-scpi`가 `SgApp.m`·`README.md`·`docs/interface.md`를 먼저 고치고 커밋한다. `scpi.step()`은 시간으로 판단하는 것이 없고 한 번에 처리하는 양의 상한(64 KB, 100줄)이 `step()` 한 번 기준이라 10 ms로 불러도 같으며, 그 시험을 더했다. `VirtualBoard.m`과 `run_signal_board.m`은 고치지 않는다. `SgApp.m`에서 그쪽이 건드리는 곳은 실행 인수 둘, `onTick` 맨 앞의 `scpi.step()`(따로 try), 연결 영역의 "원격 명령" 줄, `statusSnapshot`의 `Scpi*` 필드, `close()`다. 그쪽 설계는 아직 사용자 승인 대기이고, 3.4를 커밋하면 커밋 해시를 알려 주기로 했다. 16:39 무렵 사용자가 "승인"(ADR-01–ADR-05).
 - 2.4–2.5(16:51 시작, 함께 승인받음): `inception/units.md` 초안. 작업을 시작할 때 제안한 단위 세 개를 그대로 쓰고 UDP 시험 상대는 ADR-02에 따라 `viewer-udp`에 둔다. 순서는 B1 `sdrp-udp` → B2 `viewer-udp` → B3 `sg-udp`이다. 다른 작업의 `sg-scpi`가 같은 `SgApp.m`, SG README, `docs/interface.md`, `docs/architecture.md`를 먼저 고치고 커밋하므로 겹치지 않는 표시기를 먼저 한다. 요구사항 38개가 모두 단위나 통합 확인(3.5, 4.2)에 연결됨을 스크립트로 대조했다. 요구사항이 2.5로 미룬 측정 조건 세 가지를 `inception/units-questions.md` Q1–Q3로 묻는다. `requirements.md`의 A-10을 "해결"(2.3 ADR-02)로 고쳤다. 다른 작업의 `sg-scpi`는 3.1–3.3이 승인되어(`3b4cb51`) 3.4를 시작했다(`sw/host/matlab-sg/+sgscpi/`가 커밋하지 않은 새 폴더로 보임). 18:10 무렵 사용자가 Q1–Q3에 "다 권장으로 해줘"로 답했다(모두 A: NFR-03은 조건마다 5분, NFR-04는 1 MS/s 1채널과 2 MS/s 2채널에서 TCP·UDP 3번씩, NFR-09는 케이블 뽑기와 젯슨에서 SG 포트 패킷만 잠시 버리기). `units.md`의 측정 조건과 `requirements.md`의 NFR-03, NFR-04, NFR-09에 반영하고 승인을 요청했다. 이때 다른 세션의 `sg-scpi` 3.4는 아직 커밋되지 않았다(`git log` 맨 위 `6382206`). 19:56 무렵 사용자가 "승인"(가정 넷 확인: 2.4와 2.5를 함께 승인, 입력부터 출력까지의 최소 경로를 따로 만들지 않음, B1의 `docs/interface.md` 변경은 차례가 먼저 오면 `sg-scpi` 커밋 뒤로 미룸, 3.5의 UDP 정상 수신 조건은 3.5에서 정함). 단계 경계 확인(설계 → 구현)을 기록했다. `requirements.md`의 A-05 확인 시점을 위험 표대로 `viewer-udp` 3.2로 맞췄다.
-- 커밋: 작업 시작 때 승인받은 것(제안 원고 `docs/proposals/`, 규칙 예외, 이 폴더)을 커밋하고 push했다. 2.1 산출물도 승인 때 커밋했다(`0ce2517`). 2.2는 `bee818b`, 2.3은 `6382206`. 2.4–2.5도 승인 때 커밋했다. 이후 단계도 승인 때 커밋한다.
+- `sdrp-udp` 3.1–3.3: 2.4–2.5 커밋(`88e2dbc`) 뒤 시작. 19:57 팀 SDR 저장소 확인(main `0e0ad1d` 그대로, 열린 것은 PR #6과 Issue #5뿐, 댓글 0. GitHub API). 제안 원고 3–8절, `sw/shared/sdrp/`의 `sdrp.py`·시험·벡터, MATLAB `+sdrp/`와 `tSdrpPacket`, 표시기가 `sdrp.py`를 찾는 방법(`iqviewer/__init__.py`)을 읽었다. 작업 261203처럼 3.1–3.3을 `construction/sdrp-udp/design.md` 하나에 쓰고 함께 승인받는다. 설계를 쓰고 승인을 요청했다. 사용자에게 물을 것은 없었고, AI 도우미가 정한 것 8가지(값 검사를 이 단위에 둠, 만드는 함수는 필드 범위만 봄, 크기 한도는 IPv4만, `seq` 판정은 Python에만 `judge_seq`로, 벡터는 기존 파일에 더하고 `test_vectors.py`는 그대로, 시험은 HEAD를 푼 임시 폴더에서, `docs/interface.md`는 `sg-scpi` 커밋 뒤, 결과는 `measurements.md`)를 승인 때 확인받는다. 20:19 무렵 사용자가 "승인"(8가지 포함). 승인 때 설계를 커밋한다.
+- 커밋: 작업 시작 때 승인받은 것(제안 원고 `docs/proposals/`, 규칙 예외, 이 폴더)을 커밋하고 push했다. 2.1 산출물도 승인 때 커밋했다(`0ce2517`). 2.2는 `bee818b`, 2.3은 `6382206`. 2.4–2.5는 `88e2dbc`. 이후 단계도 승인 때 커밋한다.
 - 다른 세션이 기록을 커밋했다(`37a57d1`, `a7f9fc4`, 12-05). `docs/interface.md`를 고칠 때는 그 커밋에서 바뀐 IQ 스트림 비고(52행, 68행 무렵)를 먼저 확인한다. 그 뒤 `sg-app`, `viewer-mod` 3.4가 승인되어 `0c790c3`으로 커밋됐다(12:23 무렵). `sw/`의 코드는 `bee4d5e`와 같고 `sw/host/matlab-sg/README.md`에 세 줄만 더해졌다(2.1 분석 머리말에 반영).
 - 참고(다른 세션이 알려 옴, 12-05 11:06): 젯슨·MATLAB 측정이 끝나 써도 된다. A3 동안 젯슨 시계가 PC보다 약 0.40초 늦어졌다가 10:57 무렵 맞춰졌으니, 두 시계를 맞대는 측정은 회차마다 시계를 다시 잰다(`docs/environment.md` "긴 측정 중의 시각").
