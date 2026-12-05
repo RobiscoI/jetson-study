@@ -9,7 +9,13 @@ classdef SgApp < handle
     %   app.close()                                         timer, 가상 보드의 서버, 창을 닫는다(창을 닫아도 같음)
     %
     % 이름-값 인수: BindAddress(기본 "192.168.55.100"), Port(5000), Period(timer 주기, 0.05 s), Seed(신호의 난수 씨앗, 1),
-    % Visible(true. 화면 조작이 없는 시험에서는 false로 숨김), Source(시험용: SignalSource나 그 하위 클래스. 그 Settings를 쓴다).
+    % Visible(true. 화면 조작이 없는 시험에서는 false로 숨김), Source(시험용: SignalSource나 그 하위 클래스. 그 Settings를 쓴다),
+    % ScpiAddress(원격 명령을 받는 주소, "127.0.0.1"), ScpiPort(5025. 0이면 원격 명령을 열지 않음).
+    %
+    % - 원격 명령(SCPI 형태의 텍스트 줄, ScpiServer)은 timer의 한 주기에서 가상 보드보다 먼저 처리한다. 원격으로 바꾼 값은
+    %   같은 주기에 만드는 블록부터 신호에 쓰이고, Changed 듣기로 화면 칸에도 보인다. 원격 명령 처리의 예상하지 못한
+    %   오류는 알림과 명령 창에 적고 원격 연결만 닫는다(가상 보드의 전송은 계속).
+    %   설계: docs/aidlc/intents/261203-matlab-sg-jetson/construction/sg-scpi/design.md
     %
     % - RF 출력은 꺼진 채 시작한다(SgSettings 기본값). 칸에서 값을 확정하면 바로 SgSettings에 넣고, 거절되면 칸을
     %   되돌리고 이유를 알림 칸에 빨간 글자로 보인다. RF 주파수 칸은 MHz로 받는다.
@@ -41,6 +47,9 @@ classdef SgApp < handle
         Figure = []             % uifigure
         Controls = struct()     % 화면 부품(시험과 조작 스크립트용). 설정 칸의 이름은 SgSettings의 이름과 같다
         TickDurations (1,:) double = []     % 최근 TimerFcn 실행 시간(초, 오래된 것부터, 최대 TickHistory개)
+        Scpi = []               % ScpiServer(원격 명령). ScpiPort가 0이거나 열지 못했으면 []
+        ScpiAddress (1,1) string    % 원격 명령을 받는(열지 못했으면 받으려 한) 주소
+        ScpiPort (1,1) double       % 0이면 원격 명령을 열지 않음
     end
 
     properties (Access = private)
@@ -50,17 +59,17 @@ classdef SgApp < handle
         InputError (1,1) string = ""
         TickCount (1,1) double = 0
         Clock
-        HistT (1,:) double = []
-        HistN (1,:) double = []
-        HistStream (1,1) double = NaN
+        % 전송 속도 기록(Stream: 스트림 번호, T: 시각, N: 보낸 수)과 밀림 표시(Stream, State). 전송 중에는 timer와
+        % statusSnapshot()이 함께 고치므로 한 문장으로 읽고 한 문장으로 쓴다(updateRates, updateLag).
+        Rates (1,1) struct = struct("Stream", NaN, "T", zeros(1, 0), "N", zeros(1, 0))
         ClipState
-        LagState
-        LagStream (1,1) double = NaN
+        Lag (1,1) struct = struct("Stream", NaN, "State", sgapp.lagIndicator())
         ErrorText (1,1) string = ""
         ErrorRun (1,1) double = 0
         Halted (1,1) logical = false
         Last = struct()
         Closed (1,1) logical = false
+        ScpiFailed (1,1) logical = false    % 원격 명령의 포트를 열지 못함
     end
 
     properties (Constant, Access = private)
@@ -85,6 +94,8 @@ classdef SgApp < handle
                 options.Seed (1,1) double {mustBeInteger, mustBeNonnegative} = 1
                 options.Visible (1,1) logical = true
                 options.Source = []
+                options.ScpiAddress (1,1) string = "127.0.0.1"
+                options.ScpiPort (1,1) double {mustBeInteger, mustBeInRange(options.ScpiPort, 0, 65535)} = 5025
             end
             if isempty(options.Source)
                 obj.Settings = SgSettings();
@@ -99,13 +110,15 @@ classdef SgApp < handle
             end
             obj.Clock = tic;
             obj.ClipState = sgapp.clipIndicator();
-            obj.LagState = sgapp.lagIndicator();
             obj.BindAddress = options.BindAddress;
             obj.Port = options.Port;
+            obj.ScpiAddress = options.ScpiAddress;
+            obj.ScpiPort = options.ScpiPort;
             obj.buildUi(options.Visible);
             obj.Listener = listener(obj.Settings, "Changed", @(~, ~) obj.refreshFields());
             obj.refreshFields();
             obj.openBoard(options.BindAddress, options.Port);   % 실패해도 창은 남긴다("포트 열기 실패")
+            obj.openScpi();                                     % 실패해도 창은 남긴다(원격 명령 줄 "포트 열기 실패")
             obj.refreshStatus();
             obj.Ticker = timer("Name", "SgApp", "ExecutionMode", "fixedRate", "Period", options.Period, ...
                 "BusyMode", "drop", "TimerFcn", @(~, ~) obj.onTick(), ...
@@ -118,7 +131,7 @@ classdef SgApp < handle
         end
 
         function close(obj)
-            % timer를 멈추고, 설정 듣기를 끝내고, 가상 보드의 서버와 창을 닫는다. 여러 번 불러도 된다.
+            % timer를 멈추고, 설정 듣기를 끝내고, 가상 보드와 원격 명령의 서버와 창을 닫는다. 여러 번 불러도 된다.
             if obj.Closed
                 return
             end
@@ -133,6 +146,7 @@ classdef SgApp < handle
             end
             obj.Listener = [];
             obj.closeBoard();
+            obj.closeScpi();
             if obj.hasUi()
                 delete(obj.Figure);
             end
@@ -173,7 +187,9 @@ classdef SgApp < handle
             %   전송 중이 아니면 NaN), LagMaxText("가장 크게 밀린 값 n.n s" | ""),
             %   Clip("클리핑" | "" | "수신 설정 없음"), ClippedTotal(전송 중이 아니면 NaN), ClipCountText,
             %   OutOfBand, RateMismatch(경고 글, 없으면 ""), SentSamples, StreamSeconds, SentText, StreamTimeText,
-            %   Config(전송 중이면 VirtualBoard.Config, 아니면 []), ConfigText, InputError, Notes(오래된 것부터)
+            %   Config(전송 중이면 VirtualBoard.Config, 아니면 []), ConfigText, InputError, Notes(오래된 것부터),
+            %   Scpi(원격 명령 줄의 글자), ScpiState("off" | "noport" | "idle" | "connected"), ScpiPeer,
+            %   ScpiCommands·ScpiErrors(지금 연결에서 센 명령 수와 오류 수, 연결이 없으면 NaN)
             % 수신 설정과 경고 세 칸은 전송 중에만 값이 있다(설계: START 전이면 "없음", "수신 설정 없음").
             obj.mustBeOpen();
             obj.refreshStatus();
@@ -184,6 +200,9 @@ classdef SgApp < handle
             obj.Verbose = value;
             if ~isempty(obj.Board) && isvalid(obj.Board) %#ok<MCSUP> 보드에도 같은 값을 준다
                 obj.Board.Verbose = value; %#ok<MCSUP>
+            end
+            if ~isempty(obj.Scpi) && isvalid(obj.Scpi) %#ok<MCSUP> 원격 명령에도 같은 값을 준다
+                obj.Scpi.Verbose = value; %#ok<MCSUP>
             end
         end
     end
@@ -221,6 +240,75 @@ classdef SgApp < handle
             busy = ~isempty(obj.Board) && isvalid(obj.Board) && obj.Board.State ~= "idle";
         end
 
+        %% 원격 명령 (sg-scpi)
+        function openScpi(obj)
+            % ScpiAddress:ScpiPort에 원격 명령 서버를 연다. ScpiPort가 0이면 열지 않는다. 실패하면 알림에 이유를 적는다.
+            if obj.ScpiPort == 0
+                return
+            end
+            try
+                server = ScpiServer(obj.Settings, obj.ScpiAddress, obj.ScpiPort);
+            catch err
+                obj.ScpiFailed = true;
+                obj.addNote(sprintf("원격 명령 포트 열기 실패(%s:%d): %s", obj.ScpiAddress, obj.ScpiPort, ...
+                    SgApp.firstLine(err.message)));
+                return
+            end
+            server.Verbose = obj.Verbose;
+            server.NoteFcn = @(text) obj.addNote(text);
+            obj.Scpi = server;
+        end
+
+        function closeScpi(obj)
+            % 먼저 Scpi를 비운다(닫는 동안 timer가 끼어들어도 지운 객체를 부르지 않게).
+            server = obj.Scpi;
+            obj.Scpi = [];
+            if ~isempty(server) && isvalid(server)
+                server.NoteFcn = [];
+                delete(server);             % ScpiServer.delete가 연결과 서버를 닫는다
+            end
+        end
+
+        function stepScpi(obj)
+            % 원격 명령을 처리한다. 예상하지 못한 오류는 알림과 명령 창에 적고 원격 연결만 닫는다(설계 3.1 "상태와 제어").
+            if isempty(obj.Scpi) || ~isvalid(obj.Scpi)
+                return
+            end
+            try
+                obj.Scpi.step();
+            catch err
+                obj.addNote("원격 명령 처리 오류: " + SgApp.firstLine(err.message));
+                if obj.Verbose
+                    fprintf(2, "%s [SG 화면] 원격 명령 처리 오류: %s\n", string(datetime("now", "Format", "HH:mm:ss.SSS")), ...
+                        getReport(err, "extended", "hyperlinks", "off"));
+                end
+                try
+                    obj.Scpi.disconnect("예상하지 못한 오류");
+                catch
+                end
+            end
+        end
+
+        function s = scpiStatus(obj)
+            % 원격 명령 줄의 값(statusSnapshot의 Scpi* 필드).
+            s = struct("State", "off", "Peer", "", "Commands", NaN, "Errors", NaN);
+            if ~isempty(obj.Scpi) && isvalid(obj.Scpi)
+                s.State = obj.Scpi.State;
+                if s.State == "connected"
+                    s.Peer = obj.Scpi.Peer;
+                    s.Commands = obj.Scpi.Session.commands;
+                    s.Errors = obj.Scpi.Session.errors;
+                end
+            elseif obj.ScpiFailed
+                s.State = "noport";
+            end
+            if s.State == "connected"
+                s.Text = sgapp.scpiText(s.State, Peer = s.Peer, Commands = s.Commands, Errors = s.Errors);
+            else
+                s.Text = sgapp.scpiText(s.State, Address = obj.ScpiAddress, Port = obj.ScpiPort);
+            end
+        end
+
         function mustBeOpen(obj)
             if obj.Closed
                 error("SgApp:closed", "닫힌 SG 화면입니다. 새로 SgApp()을 실행하세요.");
@@ -230,6 +318,7 @@ classdef SgApp < handle
         %% timer
         function onTick(obj)
             began = tic;
+            obj.stepScpi();             % 원격 명령을 먼저: 바꾼 값이 이 주기에 만드는 블록부터 쓰인다(따로 오류 처리)
             try
                 if ~isempty(obj.Board) && isvalid(obj.Board)
                     obj.Board.step();
@@ -377,6 +466,7 @@ classdef SgApp < handle
             c = obj.Controls;
             SgApp.setIfChanged(c.State, "Text", s.State);
             SgApp.setIfChanged(c.Peer, "Text", s.Peer);
+            SgApp.setIfChanged(c.Scpi, "Text", s.Scpi);
             SgApp.setIfChanged(c.Rf, "Text", s.Rf);
             SgApp.setIfChanged(c.Rate, "Text", s.RateText);
             SgApp.setIfChanged(c.Rate10, "Text", s.Rate10Text);
@@ -458,50 +548,61 @@ classdef SgApp < handle
             s.ConfigText = sgapp.configText(s.Config);
             s.InputError = obj.InputError;
             s.Notes = obj.Notes;
+            scpi = obj.scpiStatus();
+            s.Scpi = scpi.Text;
+            s.ScpiState = scpi.State;
+            s.ScpiPeer = scpi.Peer;
+            s.ScpiCommands = scpi.Commands;
+            s.ScpiErrors = scpi.Errors;
         end
 
         function [rate1, rate10] = updateRates(obj, now, streaming)
             % 보낸 샘플 수(채널당)의 기록으로 최근 1초와 10초 평균 속도를 계산한다. 스트림마다 새로 센다.
+            % timer 콜백은 실행 중인 코드의 문장 사이에도 끼어든다. 전송 중에 statusSnapshot()이 기록을 고치는 사이에
+            % timer가 같은 기록을 고치면 시각과 보낸 수의 길이가 어긋났다(sg-scpi 구현 질문 Q1). 그래서 기록(obj.Rates)을
+            % 지역 변수로 읽어 고친 뒤 한 문장으로 쓴다. 겹치면 한쪽이 더한 기록 하나가 빠질 뿐이다. 겹쳐서 늦게 쓰는 쪽의
+            % 시각이 앞서면 덧붙이지 않는다(시각은 늘어나기만 한다).
             rate1 = NaN;
             rate10 = NaN;
             if ~streaming
-                obj.HistT = [];
-                obj.HistN = [];
-                obj.HistStream = NaN;
+                obj.Rates = SgApp.emptyRates(NaN);
                 return
             end
             stats = obj.Board.Stats;
-            if stats.streams ~= obj.HistStream
-                obj.HistStream = stats.streams;
-                obj.HistT = [];
-                obj.HistN = [];
+            h = obj.Rates;
+            if stats.streams ~= h.Stream
+                h = SgApp.emptyRates(stats.streams);
             end
-            obj.HistT(end + 1) = now;
-            obj.HistN(end + 1) = stats.streamSamples;
-            keep = obj.HistT >= now - obj.HistorySeconds;
-            obj.HistT = obj.HistT(keep);
-            obj.HistN = obj.HistN(keep);
-            rate1 = sgapp.windowRate(obj.HistT, obj.HistN, 1);
-            rate10 = sgapp.windowRate(obj.HistT, obj.HistN, 10);
+            if isempty(h.T) || now > h.T(end)
+                h.T(end + 1) = now;
+                h.N(end + 1) = stats.streamSamples;
+                keep = h.T >= now - obj.HistorySeconds;
+                h.T = h.T(keep);
+                h.N = h.N(keep);
+            end
+            obj.Rates = h;
+            rate1 = sgapp.windowRate(h.T, h.N, 1);
+            rate10 = sgapp.windowRate(h.T, h.N, 10);
         end
 
         function [text, seconds, maxText] = updateLag(obj, now, streaming)
-            % 밀림 줄. 스트림마다 표시 상태를 새로 만든다(sgapp.lagIndicator).
+            % 밀림 줄. 스트림마다 표시 상태를 새로 만든다(sgapp.lagIndicator). 상태(obj.Lag)는 updateRates와 같은 까닭으로
+            % 지역 변수로 읽어 고친 뒤 한 문장으로 쓴다.
             if ~streaming
-                obj.LagState = sgapp.lagIndicator();
-                obj.LagStream = NaN;
+                obj.Lag = struct("Stream", NaN, "State", sgapp.lagIndicator());
                 text = "-";
                 seconds = NaN;
                 maxText = "";
                 return
             end
             stats = obj.Board.Stats;
-            if stats.streams ~= obj.LagStream
-                obj.LagStream = stats.streams;
-                obj.LagState = sgapp.lagIndicator();
+            lag = obj.Lag;
+            if stats.streams ~= lag.Stream
+                lag = struct("Stream", stats.streams, "State", sgapp.lagIndicator());
             end
             seconds = stats.lagSeconds;
-            [obj.LagState, text] = sgapp.lagIndicator(obj.LagState, seconds, now);
+            [lag.State, text] = sgapp.lagIndicator(lag.State, seconds, now);
+            obj.Lag = lag;
             maxText = string(sprintf("가장 크게 밀린 값 %.1f s", stats.maxLagSeconds));
         end
 
@@ -555,7 +656,7 @@ classdef SgApp < handle
 
             % 연결과 수신 설정(읽기 전용)
             row = uigridlayout(main, [1 2], "ColumnWidth", {"1x", "1x"}, "RowHeight", {"fit"}, "Padding", 0);
-            g = SgApp.panelGrid(row, "연결", [5 2]);
+            g = SgApp.panelGrid(row, "연결", [6 2]);
             SgApp.place(uilabel(g, "Text", "접속을 받을 주소"), 1, 1);
             c.Address = SgApp.place(uieditfield(g, "text", "Value", char(obj.BindAddress)), 1, 2);
             SgApp.place(uilabel(g, "Text", "포트"), 2, 1);
@@ -566,6 +667,8 @@ classdef SgApp < handle
             c.State = SgApp.place(uilabel(g, "Text", "", "FontWeight", "bold"), 4, 2);
             SgApp.place(uilabel(g, "Text", "접속한 쪽"), 5, 1);
             c.Peer = SgApp.place(uilabel(g, "Text", ""), 5, 2);
+            SgApp.place(uilabel(g, "Text", "원격 명령"), 6, 1);           % 주소와 포트는 실행 인수로만 정한다
+            c.Scpi = SgApp.place(uilabel(g, "Text", ""), 6, 2);
             g = SgApp.panelGrid(row, "수신 설정 (표시기가 정한 값, 읽기 전용)", [6 2]);
             titles = ["중심 주파수", "샘플률", "채널", "RF 대역폭", "이득 방식·값", "패킷 샘플 수"];
             for k = 1:numel(titles)
@@ -601,6 +704,11 @@ classdef SgApp < handle
     end
 
     methods (Static, Access = private)
+        function h = emptyRates(stream)
+            % 전송 속도 기록의 처음 상태(updateRates)
+            h = struct("Stream", stream, "T", zeros(1, 0), "N", zeros(1, 0));
+        end
+
         function setIfChanged(component, prop, value)
             % 값이 바뀐 칸만 다시 쓴다(설계 3.2 "한 주기의 일").
             current = component.(prop);

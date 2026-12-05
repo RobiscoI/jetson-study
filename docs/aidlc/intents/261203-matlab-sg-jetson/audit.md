@@ -1025,3 +1025,113 @@
 - **결정한 사람**: AI 도우미 (절차에 따름)
 
 ---
+
+## 진행 기록
+
+- **시각**: 2026-12-05T17:53+09:00
+- **사건**: 진행 기록
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 구현과 시험의 중간 결과(모두 PC, 합성 입력, 127.0.0.1). 코드: `ScpiServer.m`, `+sgscpi/Interpreter.m`·`commandTable.m`, `+sgapp/scpiText.m`(새로), `SgApp.m`(원격 명령). MATLAB 시험 58개 더함(`tScpiInterpreter` 37, `tScpiServer` 14, `tSgApp` 6, `tSgAppText` 1)이고 모든 회차에서 통과. 단위 시험 전체 210개: `pc-run-scpi01`(207 통과), `pc-run-scpi02`(209 통과). 실패는 모두 기존 `sg-app` 시험. Python 시험 스크립트 `tests/scpi_check.py` 252개 중 251개 통과·해당 없음 1(`pc-run-scpi05`). 일부러 틀리게 고친 사본 17가지 중 16가지에서 해당 시험 실패, 처리 순서 하나(`s14`) 살아남음(`pc-run-scpi06`). 측정 S1–S4 모두 기준 안(`pc-run-scpi03`, 데스크톱 MATLAB): S1 `*OPC?` 95번째 백분위수 51.8 ms, S2 화면 반영 최대 67 ms, S3 `TimerFcn` 95번째 백분위수 10.7 ms·손실 0·밀림 표시 없음, S4 100줄 0.16–0.24 s. README 예: Python `socket`과 MATLAB `tcpclient`(다른 MATLAB, 같은 MATLAB) 확인, PyVISA 확인 못 함(`pc-run-scpi09`). 문서: `docs/interface.md`, SG `README.md`, `docs/architecture.md`. 발견한 것 세 가지: (1) MATLAB `timer` 콜백이 실행 중인 코드의 문장 사이에 끼어들어(10 ms `timer`, 0.5초 계산 반복문 사이 47번), 전송 중에 `statusSnapshot()`을 부르면 `SgApp.updateRates`의 속도 기록 두 배열 길이가 어긋난다(기존 `sg-app` 코드). `SgApp:history`, `MATLAB:badsubscript` 오류로 `lagLineAppearsAndClears`, `statusFollowsConnection`이 실패. (2) 이 PC의 `matlab -batch`에서 `timer` 간격이 15.6 ms 단위(Period 50 ms가 62.6 ms, `pc-run-scpi08`)이고, 밀림 시험 두 개가 batch에서 따라잡지 못함(작업 폴더와 커밋 `6382206`의 코드 모두. 대화형 MATLAB에서는 `noLossAfterLag` 통과). Windows 빌드가 12-04의 10.0.26200에서 10.0.26300으로 바뀜. (3) batch MATLAB 접근 위반 종료 두 번(17:25 `libut.dll` 오프셋 0x4dfdb로 `sg-app`의 `run-045`와 같은 서명, 17:52 모듈 unknown. 최종 실행 `pc-run-scpi07`이 이것으로 끝나지 못함). (1)을 고칠지 `construction/sg-scpi/implementation-questions.md` Q1로 묻는다
+- **결정한 사람**: AI 도우미
+
+---
+
+## 질문 답변
+
+- **시각**: 2026-12-05T18:10+09:00
+- **사건**: 질문 답변
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 대화(선택 창)에서 구현 질문 Q1에 권장안 A로 답함: `statusSnapshot()`과 `timer`가 겹치는 문제(기존 `sg-app` 코드)를 이 단위에서 커밋 전에 고친다. `SgApp.updateRates`·`updateLag`가 기록을 한 문장으로 읽고 쓰게 고치고, 겹침을 일부러 만드는 시험을 더한 뒤 단위 시험 전체를 다시 돌리고 3.4 승인을 요청한다. `construction/sg-scpi/implementation-questions.md`에 답을 적음
+- **결정한 사람**: 사용자
+
+---
+
+## 진행 기록
+
+- **시각**: 2026-12-05T18:35+09:00
+- **사건**: 진행 기록
+- **단계**: 3.4 `sg-scpi`
+- **내용**: Q1 A에 따라 `SgApp.updateRates`·`updateLag`를 고쳤다(전송 속도 기록과 밀림 표시 상태를 구조체 속성 `Rates`, `Lag` 하나씩으로 묶어 지역 변수로 읽어 고친 뒤 한 문장으로 씀. 답에 적은 `deal` 대신 구조체로 한 것은 승인 때 확인). 겹침 시험 `statusSnapshotDuringStreaming`(SG `timer` 10 ms + 시험 쪽 `timer` 1 ms와 앞쪽 반복이 함께 `statusSnapshot()`)을 더해 PC, `matlab -batch`, 합성 입력으로 돌림. 고치기 전 6번: 끝까지 돈 4번 모두 길이 어긋남 오류, 2번 MATLAB 비정상 종료. 고친 뒤 23번: 길이 어긋남 오류 0번, 비정상 종료 1번(`libut.dll` 0x4dfdb), 있을 수 없는 `MATLAB:nonExistentField` 5번(`pc-run-scpi11`–`15`). `SgApp` 없이 handle 객체 하나와 1 ms `timer`로도 앞쪽이 읽은 구조체의 필드가 사라지는 오류가 4번 중 3번 남(`pc-run-scpi16`). MATLAB 쪽 결함으로 보고, 겹침 시험을 어떻게 할지 `construction/sg-scpi/implementation-questions.md` Q2로 묻는다. 단위 시험 전체의 최종 실행과 `measurements.md`는 Q2의 답 뒤
+- **결정한 사람**: AI 도우미
+
+---
+
+## 질문
+
+- **시각**: 2026-12-05T18:35+09:00
+- **사건**: 질문
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 구현 질문 Q2(겹침 시험이 재현한 MATLAB 쪽 결함을 이 단위에서 어떻게 다룰지. A 권장: Q1의 고침은 두고 겹침 시험은 커밋하지 않으며, 결함은 `sg-app` Q4 A에 따라 따로 다룸)를 `construction/sg-scpi/implementation-questions.md`에 적고 대화에서 물음
+- **결정한 사람**: AI 도우미
+
+---
+
+## 질문 답변
+
+- **시각**: 2026-12-05T19:55+09:00
+- **사건**: 질문 답변
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 대화(선택 창)에서 구현 질문 Q2에 권장안 A로 답함: Q1의 고침은 그대로 두고 새 겹침 시험은 커밋하지 않는다(재현 방법은 기록에 남김). 단위 시험 전체를 다시 돌려 3.4 승인을 요청하고, MATLAB 쪽 결함이나 batch의 시간 간격 때문에 실패하는 시험은 알려진 문제로 기록한다(비정상 종료면 한 번 더 돌림). 결함은 `sg-app` Q4 A에 따라 따로 `bugfix` 작업으로 다룬다. `construction/sg-scpi/implementation-questions.md`에 답을 적음
+- **결정한 사람**: 사용자
+
+---
+
+## 질문
+
+- **시각**: 2026-12-05T21:08+09:00
+- **사건**: 질문
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 구현 질문 Q3를 `construction/sg-scpi/implementation-questions.md`에 씀: 창을 띄운 직후의 첫 원격 변경이 batch 단위 시험에서 7번 중 2번 1초를 넘은 것(0.105–1.205 s)을 두고 FR-14 (3)을 어떻게 판정할지. A(권장) 설계 3.3의 방법대로 화면을 볼 수 있는 MATLAB(데스크톱)의 측정으로 판정해 통과(데스크톱 S2a 5번 최대 0.545 s, 대화형 2번 최대 0.776 s), B 보류하고 까닭을 찾아 고친 뒤 다시 잼, C 통과로 보되 FR-14 (3)의 합격 기준에 "창을 띄우고 화면이 그려진 뒤"를 더하는 개정.
+- **결정한 사람**: AI 도우미
+
+---
+
+## 진행 기록
+
+- **시각**: 2026-12-05T21:25+09:00
+- **사건**: 진행 기록
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 기록 검토와 다시 한 실행(모두 PC, 입력은 합성, 127.0.0.1). (1) `result-reviewer` 1차(20:05) 지적 14가지: 창을 띄운 직후의 첫 변경을 준비 실행으로 뺀 것과 FR-14, "모든 회차에서 통과" 주장, 툴박스 주장, 비정상 종료한 회차의 수, 원자료가 없던 대화형 확인과 이벤트 로그 등. 시험 주석과 SG `README.md`의 포트 범위(49153–65152)와 확인하지 않은 원인 설명을 고치고(코드 동작은 그대로), 원자료를 `output/`에 남기고, 최종 코드로 다시 함: 단위 시험 210개 통과(`pc-run-scpi18`, batch), 측정 S1–S4와 창을 띄운 직후의 S2a(`pc-run-scpi19`, 데스크톱), Python 시험 스크립트 252개 중 251 통과·해당 없음 1(`pc-run-scpi20`). (2) 2차(20:55 무렵) 지적 12가지: FR-14 (3)을 틀린 까닭("창이 보이지 않는 `-batch`")으로 데스크톱 기준 통과로 본 것은 결과를 본 뒤 조건을 좁힌 판정이라 보류로 바꾸고 구현 질문 Q3로 물음. `pc-run-scpi18` 도중(20:22:31–32) UDP DATA 작업이 같은 작업 폴더의 `+sdrp/` 파일을 바꿔 18의 소스 기록이 실제와 달랐음: 영향을 확인해 적고(`output/pc-run-scpi21/peer-impact.txt`. 새 함수와 값은 `+sdrp/`와 `tSdrpPacket.m`에서만 부름), 커밋할 내용만 담은 트리(커밋 `43e136c`의 `sw/` + 이 단위의 파일 12개)로 단위 시험 전체를 다시 함: 210개 통과(`pc-run-scpi21`, 20:59–21:03, batch. 그동안 UDP DATA 세션은 MATLAB 시험을 돌리지 않기로 함). 나머지(주석 수, 밀림 시험이 기다리는 시간, README 예의 설명 줄, `pc-run-scpi02c`의 명령 원문, S3 질의 수 600, 사본 `s07`의 3.003 s를 뺀 까닭, 회차별 커밋, S4 원인을 추정으로, `docs/interface.md`의 시험하지 않은 동작 표시와 PyVISA 확인 못 함)도 고침. 툴박스는 `matlab.codetools.requiredFilesAndProducts`와 `ver`로 확인(`pc-run-scpi21/products.txt`, `ver.txt`). 3차(21:2x, 바뀐 부분만) 지적 7가지: 다른 세션의 시험과 겹친 때(`19`의 S2와 S1 일부, `20` 전체)를 적고, SG `README.md`의 "(1초 안)" 문장은 Q3의 답에 따라 정하기로 Q3에 적고, `products.txt`의 출처(batch에서 오류, 대화형에서 다시 씀), 회차별 소스의 예외, 대화형 확인이 첫 판 코드라는 것을 보탬. 주고받은 메시지와 MATLAB 프로세스 목록은 `output/`에 남김. (3) 앞 감사 기록의 정정: 17:53 진행 기록의 "MATLAB 시험 58개 … 모든 회차에서 통과"와 "실패는 모두 기존 `sg-app` 시험"은 틀렸다. `pc-run-scpi01`에서 이 단위의 `remoteCommandFaultKeepsStreaming`이 실패해 판정을 고쳤다(`measurements.md` "앞 회차의 실패와 처리"). 18:35 진행 기록의 "고친 뒤 23번"은 끝까지 돈 22번과 진단이 나오기 전에 비정상 종료한 1번이다(`implementation-questions.md` "정정").
+- **결정한 사람**: AI 도우미
+
+---
+
+## 승인 요청
+
+- **시각**: 2026-12-05T21:25+09:00
+- **사건**: 승인 요청
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 3.4 승인과 구현 질문 Q3의 답을 요청. 바뀐 파일: 코드 `sw/host/matlab-sg/ScpiServer.m`, `+sgscpi/Interpreter.m`, `+sgscpi/commandTable.m`, `+sgapp/scpiText.m`(새로), `SgApp.m`(원격 명령, Q1의 고침). 시험 `tests/tScpiInterpreter.m`, `tests/tScpiServer.m`, `tests/helpers/ScpiClient.m`, `tests/scpi_check.py`(새로), `tests/tSgApp.m`, `tests/tSgAppText.m`. 문서 SG `README.md`, `docs/interface.md`, `docs/architecture.md`. 기록 `construction/sg-scpi/measurements.md`, `implementation-questions.md`. 판정: FR-14 (1) 통과, (2) 통과, (3) 보류(Q3), B4 완료 조건 통과(Python 시험 스크립트 252개 중 해당 없음 1개는 MATLAB 시험으로). 단위 시험 210개 통과(`pc-run-scpi21`, 커밋할 트리). 요구사항·작업 단위·시험 결과의 연결: `measurements.md` 첫 절(FR-14 합격 기준과 B4 완료 조건)과 "설계 3.3 시험 표와의 대응". AI 도우미가 정한 것, 남은 질문과 가정, 시험하지 않은 것: `measurements.md`의 해당 절.
+- **결정한 사람**: AI 도우미 (승인은 사용자)
+
+---
+
+## 질문 답변
+
+- **시각**: 2026-12-05T22:19+09:00
+- **사건**: 질문 답변
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 구현 질문 Q3의 답: A. 사용자가 대화에서 "궞낭 값으로 진행해줘"라고 보냄(22:19:54. "권장 값으로 진행해 줘"의 오타로 읽음). FR-14 (3)은 설계 3.3의 방법(데스크톱 MATLAB의 측정 S2)으로 판정해 통과로 보고, batch에서 창을 띄운 직후의 첫 변경은 기록으로 둔다. 단위 시험은 첫 변경을 준비 실행으로 빼고 값을 남기는 지금 방식을 유지하고, 3.5의 PC 시험에서 S2a를 다시 잰다. SG `README.md`의 "(1초 안)" 문장은 그대로 둔다. `construction/sg-scpi/implementation-questions.md` Q3의 [Answer]에 적음.
+- **결정한 사람**: 사용자
+
+---
+
+## 승인
+
+- **시각**: 2026-12-05T22:19+09:00
+- **사건**: 승인
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 3.4 `sg-scpi` 승인. 같은 메시지를 21:25 승인 요청과 Q3에 대한 답으로 보고 승인으로 기록함(그 전에 "A로 하고 승인"처럼 답하면 기록에 반영하고 커밋·push한다고 알렸음). 승인 요청에 적은 AI 도우미가 정한 것은 기록대로 승인됨. 함께 물은 `docs/environment.md`의 PC 빌드(26200 → 26300)는 답이 없어 고치지 않음.
+- **결정한 사람**: 사용자
+
+---
+
+## 진행 기록
+
+- **시각**: 2026-12-05T22:30+09:00
+- **사건**: 진행 기록
+- **단계**: 3.4 `sg-scpi`
+- **내용**: 승인 무렵 HEAD가 UDP DATA 작업의 커밋 `9c25bff`(22:17:39. 그 작업의 `sdrp-udp` 3.4. `sw/`에서는 `+sdrp/`, `tests/tSdrpPacket.m`, `sw/shared/sdrp/`만 바꿈)로 바뀌어, 이 단위의 커밋이 그 위에 놓이므로 커밋할 트리(`9c25bff`의 `sw/` + 이 단위의 파일 12개)로 단위 시험 전체를 다시 함(`pc-run-scpi22`, 22:19:07–22:23:00. 승인 메시지보다 먼저 시작. PC, MATLAB R2026b `matlab -batch`, 입력은 합성, 127.0.0.1, 배터리 전원 87 %): 215개 모두 통과(`pc-run-scpi21`의 210개 + 그 커밋이 더한 `tSdrpPacket` 시험 5개), 종료 코드 0. 트리 확인: 이 단위의 파일 12개는 작업 폴더와 같은 바이트, 나머지 46개는 `9c25bff`의 blob과 같음, 끝날 때 트리가 시작과 같음. 창을 띄운 직후의 첫 변경은 0.873 s(batch 8번째. 1초를 넘은 것은 그대로 2번). 그동안 UDP DATA 세션은 MATLAB과 소켓 시험을 돌리지 않는다고 알려 옴(22:19:50, `output/pc-run-scpi22/peer-messages.txt`). Q3의 답과 `pc-run-scpi22`를 `measurements.md`, `implementation-questions.md`에 반영하고(Q3 답의 시각을 처음 적은 22:20에서 메시지 시각 22:19로 고침), 이 단위의 파일 18개만 이름을 지정해 커밋한다. 사용자가 새로 요청함(22:21:06): SG를 실행 파일로, 수신기도 실행 파일로 만들어 젯슨에서 주소만 넣어 쓰기. 이 작업의 요구사항에서 뺀 범위(MATLAB Compiler 없음)가 들어 있어 프로필과 단계를 제안하고 답을 기다림.
+- **결정한 사람**: AI 도우미
+
+---

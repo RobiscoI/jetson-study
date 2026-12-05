@@ -22,6 +22,18 @@ classdef tSgAppText < matlab.unittest.TestCase
             tc.verifyError(@() sgapp.statusText("busy"), "SgApp:state");
         end
 
+        function remoteCommandLine(tc)
+            % SG 화면 연결 영역의 "원격 명령" 줄(sg-scpi 설계 3.1 "화면")
+            tc.verifyEqual(sgapp.scpiText("off"), "꺼짐");
+            tc.verifyEqual(sgapp.scpiText("noport"), "포트 열기 실패");
+            tc.verifyEqual(sgapp.scpiText("idle", Address="127.0.0.1", Port=5025), "127.0.0.1:5025 대기");
+            tc.verifyEqual(sgapp.scpiText("connected", Peer="127.0.0.1:52344", Commands=12, Errors=1), ...
+                "연결됨(127.0.0.1:52344) · 명령 12 · 오류 1");
+            tc.verifyEqual(sgapp.scpiText("connected", Peer="127.0.0.1:52344", Commands=1234567, Errors=0), ...
+                "연결됨(127.0.0.1:52344) · 명령 1,234,567 · 오류 0");
+            tc.verifyError(@() sgapp.scpiText("halted"), "SgApp:scpiState");
+        end
+
         function rfOutput(tc)
             ok = struct("OutOfBand", false, "RateMismatch", false);
             tc.verifyEqual(sgapp.rfText(false), "꺼짐");
