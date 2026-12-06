@@ -1,6 +1,6 @@
 # 작업 단위 설계: fw-board
 
-- 상태: 3.1–3.3 승인 (2026-12-06 22:08), 3.4 구현 중
+- 상태: 3.1–3.3 승인 (2026-12-06 22:08), 3.4 승인 (2026-12-06 22:58, 승인한 사람: 사용자). 구현하면서 달라진 것은 [`measurements.md`](measurements.md)의 "설계와 달라진 것"에 적었다(이 문서의 본문은 승인받은 그대로 둠)
 - 묶음: B1. 관련 요구사항: FR-03, FR-02의 서버 쪽, FR-05의 도구. 결정: ADR-01, ADR-06
 - 본뜬 팀 소스: SDR 저장소 `origin/main` `aa2e848`의 `vivado_project/sdr/vitis/sdr/src/icd_server.c`, `rx_config.h`, `rx_config.c`, `icd_protocol.h`. 읽기만 했고 보드에서 실행해 본 것은 아니다.
 
@@ -106,11 +106,11 @@
 
 ### 바꿀 파일
 
-- [ ] `sw/shared/sdrp/fw_board.py`: 새 파일. 파일 머리에 본뜬 팀 소스의 판과 흉내 내지 않는 것을 적음
-- [ ] `sw/shared/sdrp/rx_rate.py`: 새 파일
-- [ ] `sw/shared/sdrp/tests/test_fw_board.py`: 새 파일
-- [ ] `sw/shared/sdrp/README.md`: 파일 표에 두 줄, "보드 흉내 서버" 절(쓰는 법, 본뜬 판, 흉내 내지 않는 것). 고치기 전에 다른 작업의 커밋하지 않은 변경이 없는지 확인
-- [ ] `docs/aidlc/intents/261205-board-rx/construction/fw-board/measurements.md`: 시험과 측정 결과
+- [x] `sw/shared/sdrp/fw_board.py`: 새 파일. 파일 머리에 본뜬 팀 소스의 판과 흉내 내지 않는 것을 적음
+- [x] `sw/shared/sdrp/rx_rate.py`: 새 파일
+- [x] `sw/shared/sdrp/tests/test_fw_board.py`: 새 파일
+- [x] `sw/shared/sdrp/README.md`: 파일 표에 두 줄, "보드 흉내 서버" 절(쓰는 법, 본뜬 판, 흉내 내지 않는 것). 고치기 전에 다른 작업의 커밋하지 않은 변경이 없는지 확인
+- [x] `docs/aidlc/intents/261205-board-rx/construction/fw-board/measurements.md`: 시험과 측정 결과
 - 고치지 않는 것: `sdrp.py`, `board_sim.py`, `pc_client.py`, 표시기, SG. `docs/interface.md`의 참고 표(팀 펌웨어가 받는 범위)는 다른 작업이 그 문서를 고치는 중이라 그 변경이 커밋된 뒤에 넣는다(이 단위가 끝나기 전에 안 되면 3.5에서).
 
 ### 구현 순서
