@@ -159,6 +159,37 @@ sh run_viewer.sh --preset board --host <PC 주소> --start
 # 스펙트럼의 봉우리가 중심 +160 kHz(fs/16), 약 −6 dBFS(진폭 1024, 기준 2048)에 나오면 정상
 ```
 
+## 묶음으로 쓰기 (주소 하나로 실행)
+
+저장소 폴더를 옮기지 않고 **파일 하나(tar.gz)** 를 젯슨의 아무 폴더에 풀어 쓰는 방법입니다(작업 `261205-board-rx`의 `viewer-bundle` 단위).
+묶음에는 표시기(`iqviewer/`), 통신 형식 모듈(`sdrp.py`, `sdrp_udp.py`), pyqtgraph 0.10.0이 들어 있어 젯슨에는 원래 있는 Python 3.6.9, numpy, PyQt5만 있으면 됩니다(인터넷, `sudo`, `pip` 없음).
+
+```bash
+# PC (저장소 최상위). pyqtgraph 패키지 파일은 위 "pyqtgraph 준비"의 것을 vendor/에 둡니다(커밋하지 않는 폴더).
+python sw/jetson/iq-viewer/tools/make_bundle.py            # → build/iq-viewer-<커밋>.tar.gz (커밋하지 않음)
+scp build/iq-viewer-<커밋>.tar.gz <젯슨>:~/
+
+# 젯슨
+tar xzf iq-viewer-<커밋>.tar.gz
+cd iq-viewer-<커밋>
+./iq-viewer 192.168.10.2                                    # 보드 주소. 창이 뜨고 바로 받습니다
+```
+
+| 실행 | 하는 일 |
+| --- | --- |
+| `./iq-viewer <주소> [옵션…]` | `--preset board --host <주소> --start [옵션…]`으로 표시기를 띄웁니다. 옵션은 위 "실행"의 표와 같습니다 |
+| `./iq-viewer -<옵션>…` | 첫 인수가 `-`로 시작하면 프리셋을 정하지 않고 그대로 넘깁니다(`./iq-viewer --start`는 PC의 SG용 기본값, `./iq-viewer --help`) |
+| `./iq-viewer --verify` | 묶음의 파일이 만들 때와 같은지 `MANIFEST.sha256`으로 검사합니다 |
+| `./iq-viewer --version` | 만든 커밋, 커밋하지 않은 변경이 있었는지, pyqtgraph 패키지 파일의 해시를 보입니다 |
+| `./add-desktop-icon.sh <주소>` | `~/Desktop/iq-viewer.desktop`을 만듭니다(선택. 묶음 폴더를 옮기면 다시 실행) |
+
+- 어느 폴더에서 불러도 묶음 안의 표시기를 씁니다. SSH로 실행해도 창은 젯슨의 모니터(`DISPLAY=:0`)에 뜹니다.
+- 지울 때는 묶음 폴더를 지웁니다. 아이콘을 만들었으면 `~/Desktop/iq-viewer.desktop`도 지웁니다.
+- 묶음의 이름에는 커밋의 앞 7자리가 들어갑니다. 묶음에 들어가는 파일에 커밋하지 않은 변경이 있으면 이름에 `-dirty`가 붙고 `VERSION`에 그 파일이 적힙니다. 같은 커밋과 같은 패키지 파일로 같은 PC에서 다시 만들면 같은 파일(같은 SHA-256)이 나옵니다.
+- `make_bundle.py`는 pyqtgraph 패키지 파일의 SHA-256이 위 "pyqtgraph 준비"의 값과 다르면 만들지 않습니다.
+- pyqtgraph(다른 사람이 만든 코드): 0.10.0, Ubuntu 18.04 패키지 `python3-pyqtgraph_0.10.0-1_all.deb`(주소와 해시는 위 "pyqtgraph 준비")에서 `pyqtgraph/` 폴더를 고치지 않고 그대로 넣습니다. 라이선스는 MIT이고 안에 든 `util/colorama`는 BSD-3-clause입니다. 패키지의 `copyright` 파일을 묶음의 `LICENSES/`에 그대로 넣습니다. 저장소에는 pyqtgraph를 넣지 않습니다.
+- 측정 절차(`/jetson-run`)와 `run_viewer.sh`는 그대로입니다. 묶음은 쓰는 사람을 위한 다른 길입니다.
+
 ## UDP 모드 (실험 기능)
 
 팀에 제안한 ICD 확장([`docs/proposals/sdr-icd-udp-draft.md`](../../../docs/proposals/sdr-icd-udp-draft.md))을 먼저 만들어 본 것입니다. 팀 ICD v1.0에는 없고, 기본은 TCP입니다. 형식은 [`docs/interface.md`](../../../docs/interface.md)의 "UDP 모드"에 있습니다.
@@ -192,11 +223,12 @@ python3 sw/jetson/iq-viewer/tests/udp_board.py --bind 0.0.0.0 --port 5002 --once
 저장소 최상위에서 실행합니다. PC(Python 3.12)와 젯슨(Python 3.6.9) 양쪽에서 돌립니다.
 
 ```bash
-python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v     # 192개
+python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v     # 212개
 ```
 
 UDP 모드의 시험은 `test_client_udp.py`(시험 상대 `udp_board.py`), `test_lateness.py`와 `test_view.py`, `test_window.py`에 더한 것입니다.
 `test_preset.py`(17개)는 `--preset`과 보드가 거절할 때의 표시를 보드 흉내 서버(`sw/shared/sdrp/fw_board.py`)에 붙여 시험합니다.
+`test_bundle.py`(20개)는 묶음 만들기와 실행 스크립트를 시험합니다. 시험이 만든 작은 가짜 패키지 파일을 쓰고, 실제 pyqtgraph 패키지 파일이 `vendor/`에 있으면 그것으로도 만들어 봅니다(없으면 1개 건너뜀). 실행 스크립트 시험 8개는 `sh`가 있을 때만 돕니다. git 저장소가 아닌 사본(젯슨)에서는 1개를 건너뜁니다.
 `test_window.py`(20개)와 `test_preset.py`의 창 시험(2개)은 PyQt5와 pyqtgraph가 있을 때만 돌고, 없으면 건너뜁니다(PC). 젯슨에서는 창을 띄우지 않도록 `QT_QPA_PLATFORM=offscreen`으로 돌립니다.
 심볼 계산 시험은 MATLAB 신호원으로 만든 시험 벡터(`sw/shared/test-vectors/sg-signals/`)를 씁니다. 젯슨으로 옮길 때 이 폴더도 같은 상대 위치에 옮깁니다.
 

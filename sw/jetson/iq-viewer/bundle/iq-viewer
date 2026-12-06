@@ -1,0 +1,58 @@
+#!/bin/sh
+# IQ 표시기 묶음의 실행 스크립트. 어느 폴더에서 불러도 된다.
+#
+#   ./iq-viewer <주소> [옵션...]    보드 조건으로 창을 띄우고 바로 받는다
+#                                    (= 표시기의 --preset board --host <주소> --start [옵션...])
+#   ./iq-viewer -<옵션>...           프리셋을 정하지 않고 표시기에 그대로 넘긴다 (예: --start, --help)
+#   ./iq-viewer --verify             묶음의 파일을 MANIFEST.sha256으로 검사한다
+#   ./iq-viewer --version            묶음을 만든 커밋과 든 것을 보인다
+#
+# 묶음 폴더 밖의 파일은 읽지도 쓰지도 않는다(Python 3, numpy, PyQt5는 젯슨에 있는 것을 쓴다).
+here=$(cd "$(dirname "$0")" && pwd)
+
+usage() {
+    echo "사용법: $0 <주소> [옵션...]     보드 조건(2.56 MS/s, 0 dBFS 기준 2048)으로 시작"
+    echo "        $0 -<옵션>...            표시기에 그대로 넘김 (--start, --help 등)"
+    echo "        $0 --verify | --version"
+    echo "예:     $0 192.168.10.2"
+    echo "        $0 192.168.10.2 --fc 2400000000 --graphs spectrum,waterfall"
+}
+
+case "${1:-}" in
+    "")
+        usage >&2
+        exit 2
+        ;;
+    --verify)
+        cd "$here" || exit 1
+        if sha256sum --quiet -c MANIFEST.sha256; then
+            echo "파일 $(wc -l < MANIFEST.sha256)개 확인: 모두 맞음"
+            exit 0
+        fi
+        echo "묶음의 파일이 MANIFEST.sha256과 다릅니다" >&2
+        exit 1
+        ;;
+    --version)
+        exec cat "$here/VERSION"
+        ;;
+    -*)
+        ;;
+    *)
+        host=$1
+        shift
+        set -- --preset board --host "$host" --start "$@"
+        ;;
+esac
+
+PYTHONPATH=$here/vendor${PYTHONPATH:+:$PYTHONPATH}
+SDRP_PATH=$here/sdrp
+PYTHONIOENCODING=utf-8
+export PYTHONPATH SDRP_PATH PYTHONIOENCODING
+# SSH로 접속해 실행해도 젯슨에 연결된 모니터에 창을 띄운다.
+if [ -z "${DISPLAY:-}" ]; then
+    DISPLAY=:0
+    export DISPLAY
+fi
+# run_iqviewer.py를 파일로 실행하면 그 파일이 있는 폴더(묶음)가 모듈을 찾는 첫 자리가 된다.
+# 지금 폴더에 다른 iqviewer가 있어도 묶음의 것을 쓴다.
+exec "${IQVIEWER_PYTHON:-python3}" "$here/run_iqviewer.py" "$@"
