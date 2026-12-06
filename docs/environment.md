@@ -3,10 +3,38 @@
 직접 확인한 내용과 확인한 날짜, 방법을 적습니다. 확인하지 않은 것은 "미확인"으로 둡니다.
 주소와 계정 이름은 장비마다 다르므로 `<젯슨 계정>`, `<젯슨 주소>`처럼 적고, 실제 값은 각자의 SSH 설정에 둡니다.
 
-## PC
+## PC 구성
+
+PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·Vitis 2022.2는 RTX 노트북에는 없고 다른 두 PC에 있습니다.
+
+| PC | NVIDIA GPU | Vivado·Vitis | 확인 |
+| --- | --- | --- | --- |
+| RTX 노트북(MSI Thin GF63 12VE) | 있음(RTX 4050 Laptop) | 없음 | 2026-12-06, 이 PC에서 직접 확인(아래 "RTX 노트북") |
+| 작업용 PC(RMS_Digital) | 없음(내장 Radeon 780M) | 2022.2 있음 | 2026-12-06, 사용자. 설치 폴더는 보지 않음 |
+| 세 번째 PC | 없음 | 2022.2 있음 | 2026-12-06, 사용자. 나머지 사양은 미확인(2026-12-07에 받을 예정) |
+
+## RTX 노트북
 
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
+| 모델 | MSI Thin GF63 12VE | 2026-12-06, `Get-CimInstance Win32_ComputerSystem` |
+| 운영체제 | Windows 11 Pro (빌드 26300) | 2026-12-06, `Get-CimInstance Win32_OperatingSystem` |
+| CPU, 메모리 | Intel Core i7-12650H, 16 GB | 2026-12-06, `Get-CimInstance` |
+| GPU | NVIDIA GeForce RTX 4050 Laptop GPU 6 GB(드라이버 621.47), Intel UHD Graphics | 2026-12-06, `nvidia-smi`, `Win32_VideoController` |
+| MATLAB | R2026b Update 3 (26.2.0.3476561), R2025b도 설치됨. 설치 폴더의 `toolbox`에 nnet(Deep Learning), gpucoder, parallel, hdlcoder, soc, wavelet, textanalytics 등이 있음. `ver`는 실행하지 않음 | 2026-12-06, `VersionInfo.xml`, `toolbox` 폴더 목록 |
+| Vivado·Vitis | 없음(`C:\Xilinx`, `C:\AMD` 없음) | 2026-12-06, `Test-Path` |
+| Python | 3.14.4 | 2026-12-06, `python --version` |
+| WSL | Ubuntu 18.04 배포판에 Python 3.6.9, docker-desktop | 2026-12-06, `wsl -l`, `wsl -d Ubuntu-18.04 -- python3 --version` |
+| 젯슨 연결 | 192.168.55.100 주소와 방화벽 규칙("SDRP 5000 (Jetson USB)", NTP)이 없음. 젯슨을 이 PC에 연결하려면 아래 "연결"의 설정을 다시 해야 한다 | 2026-12-06, `Get-NetIPAddress`, `Get-NetFirewallRule` |
+
+## 작업용 PC(RMS_Digital)
+
+아래 값은 2026-12-04에 확인한 것입니다. 당시 기록에는 "PC"로만 적었고, 2026-12-06에 사용자가 작업용 PC(RMS_Digital)의 값이라고 확인했습니다. 2026-12-05에 이 PC에 MATLAB 툴박스와 지원 패키지를 더 설치했으므로(Deep Learning, Embedded Coder, ADALM-Pluto·NVIDIA Jetson 지원 패키지 등), 아래 툴박스 두 줄은 12-04 기준입니다.
+
+| 항목 | 값 | 확인 |
+| --- | --- | --- |
+| 하드웨어 | Ryzen 7 8845HS, 메모리 28 GB, 내장 Radeon 780M(NVIDIA GPU 없음) | 2026-12-04 |
+| Vivado·Vitis | 2022.2 | 2026-12-06, 사용자 |
 | 운영체제 | Windows 11 Pro (빌드 26200) | 2026-12-04, `ver` |
 | MATLAB | R2026b Update 1 (26.2.0.3433840). 라이선스로는 모든 툴박스를 쓸 수 있다(사용자). 다른 것을 설치하면 `ver`로 확인하고 이 줄을 고친다 | 2026-12-04, `ver`(사용자가 실행) |
 | MATLAB 툴박스 | Simulink. 통신·신호: Communications, DSP System, Signal Processing, 5G, LTE, Satellite Communications, Phased Array System, Radar, Wireless Testbench. RF: RF Toolbox, RF Blockset, RF PCB, Antenna. 코드 생성: MATLAB Coder, GPU Coder, Fixed-Point Designer. FPGA: HDL Coder, HDL Verifier, DSP HDL, Wireless HDL, SoC Blockset. 그 밖: Parallel Computing, Optimization, Statistics and Machine Learning, Instrument Control, MATLAB Copilot, Simulink Copilot | 2026-12-04, `ver`(사용자가 실행) |
@@ -30,6 +58,8 @@
 | CUDA, 컴파일러 | CUDA 10.2(`nvcc`), g++ 7.5.0, cmake 3.10.2, cuFFT(`libcufft-10-2` 10.1.2.300, 개발 파일 포함), cuDNN 8.2.1, TensorRT 8.2.1(Python 바인딩 `python3-libnvinfer` 포함). Python의 pycuda, CuPy, PyTorch, onnx, onnxruntime은 없음 | 2026-12-04, `nvcc --version`, `dpkg-query`, Python `import` |
 
 ## 연결
+
+아래 값은 2026-12-03–04에 작업용 PC(RMS_Digital)와 젯슨을 연결해 확인한 것입니다. RTX 노트북에는 아직 이 설정이 없습니다(위 "RTX 노트북"의 "젯슨 연결").
 
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
