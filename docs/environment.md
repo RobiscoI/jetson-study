@@ -3,10 +3,41 @@
 직접 확인한 내용과 확인한 날짜, 방법을 적습니다. 확인하지 않은 것은 "미확인"으로 둡니다.
 주소와 계정 이름은 장비마다 다르므로 `<젯슨 계정>`, `<젯슨 주소>`처럼 적고, 실제 값은 각자의 SSH 설정에 둡니다.
 
-## PC
+## PC 구성
+
+PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·Vitis 2022.2는 RTX 노트북에는 없고 다른 두 PC에 있습니다.
+
+| PC | NVIDIA GPU | Vivado·Vitis | 확인 |
+| --- | --- | --- | --- |
+| RTX 노트북(MSI Thin GF63 12VE) | 있음(RTX 4050 Laptop) | 없음 | 2026-12-06, 이 PC에서 직접 확인(아래 "RTX 노트북") |
+| 작업용 PC(RMS_Digital) | 없음(내장 Radeon 780M) | 2022.2 있음 | 2026-12-06, 사용자. 설치 폴더는 보지 않음 |
+| 세 번째 PC | 없음 | 2022.2 있음 | 2026-12-06, 사용자. 나머지 사양은 미확인(2026-12-07에 받을 예정) |
+
+## RTX 노트북
 
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
+| 모델 | MSI Thin GF63 12VE | 2026-12-06, `Get-CimInstance Win32_ComputerSystem` |
+| 운영체제 | Windows 11 Pro (빌드 26300) | 2026-12-06, `Get-CimInstance Win32_OperatingSystem` |
+| CPU, 메모리 | Intel Core i7-12650H, 16 GB | 2026-12-06, `Get-CimInstance` |
+| GPU | NVIDIA GeForce RTX 4050 Laptop GPU 6 GB(드라이버 621.47), Intel UHD Graphics | 2026-12-06, `nvidia-smi`, `Win32_VideoController` |
+| MATLAB | R2026b Update 3 (26.2.0.3476561), R2025b도 설치됨 | 2026-12-06, `ver`(사용자가 실행) |
+| MATLAB 툴박스 (50개) | 작업용 PC의 39개 중 Radar, Sensor Fusion and Tracking을 뺀 37개. 작업용 PC에 없는 것: MATLAB Compiler, Simulink Compiler, Stateflow, Symbolic Math, Robust Control, Model-Based Calibration, Wireless Network, Simulink Check, Coverage, Design Optimization, Design Verifier, Desktop Real-Time, Fault Analyzer, Real-Time | 2026-12-06, `ver`(사용자가 실행) |
+| MATLAB 지원 패키지 | 없음(`C:\ProgramData\MATLAB\SupportPackages\R2026b` 폴더 없음) | 2026-12-06, `Test-Path` |
+| C/C++ 컴파일러, CUDA Toolkit | Visual Studio Community 2022 있음. CUDA Toolkit은 없음(`CUDA_PATH` 없음) | 2026-12-06, `vswhere`, 환경 변수 |
+| Vivado·Vitis | 없음(`C:\Xilinx`, `C:\AMD` 없음) | 2026-12-06, `Test-Path` |
+| Python | 3.14.4, numpy 없음 | 2026-12-06, `python --version`, `import numpy` |
+| WSL | Ubuntu 18.04 배포판에 Python 3.6.9, docker-desktop | 2026-12-06, `wsl -l`, `wsl -d Ubuntu-18.04 -- python3 --version` |
+| 젯슨 연결 | 192.168.55.100 주소와 방화벽 규칙("SDRP 5000 (Jetson USB)", NTP)이 없음. 젯슨을 이 PC에 연결하려면 아래 "연결"의 설정을 다시 해야 한다 | 2026-12-06, `Get-NetIPAddress`, `Get-NetFirewallRule` |
+
+## 작업용 PC(RMS_Digital)
+
+아래 값은 2026-12-04–05에 확인한 것입니다. 당시 기록에는 "PC"로만 적었고, 2026-12-06에 사용자가 작업용 PC(RMS_Digital)의 값이라고 확인했습니다. MATLAB 줄들은 2026-12-05에 툴박스와 지원 패키지를 더 설치한 뒤의 값입니다.
+
+| 항목 | 값 | 확인 |
+| --- | --- | --- |
+| 하드웨어 | Ryzen 7 8845HS, 메모리 28 GB, 내장 Radeon 780M(NVIDIA GPU 없음) | 2026-12-04 |
+| Vivado·Vitis | 2022.2 | 2026-12-06, 사용자 |
 | 운영체제 | Windows 11 Pro (빌드 26200) | 2026-12-04, `ver` |
 | MATLAB | R2026b Update 1 (26.2.0.3433840). 라이선스로는 모든 툴박스를 쓸 수 있다(사용자). 다른 것을 설치하면 `ver`로 확인하고 이 줄을 고친다 | 2026-12-05, `version` |
 | MATLAB 툴박스 (39개) | Simulink. 통신·신호: Communications, DSP System, Signal Processing, Wavelet, 5G, LTE, WLAN, Satellite Communications, Phased Array System, Radar, Sensor Fusion and Tracking, Wireless Testbench. RF: RF Toolbox, RF Blockset, RF PCB, Antenna, Mapping. 코드 생성: MATLAB Coder, Simulink Coder, Embedded Coder, GPU Coder, Fixed-Point Designer. FPGA: HDL Coder, HDL Verifier, DSP HDL, Wireless HDL, SoC Blockset, Deep Learning HDL. 학습·분석: Deep Learning, Statistics and Machine Learning, Text Analytics, Control System, Optimization, Parallel Computing. 그 밖: Instrument Control, MATLAB Copilot, Simulink Copilot | 2026-12-05, `ver` |
@@ -33,6 +64,8 @@
 | CUDA, 컴파일러 | CUDA 10.2(`nvcc`), g++ 7.5.0, cmake 3.10.2, cuFFT(`libcufft-10-2` 10.1.2.300, 개발 파일 포함), cuDNN 8.2.1, TensorRT 8.2.1(Python 바인딩 `python3-libnvinfer` 포함). Python의 pycuda, CuPy, PyTorch, onnx, onnxruntime은 없음 | 2026-12-04, `nvcc --version`, `dpkg-query`, Python `import` |
 
 ## 연결
+
+아래 값은 2026-12-03–04에 작업용 PC(RMS_Digital)와 젯슨을 연결해 확인한 것입니다. RTX 노트북에는 아직 이 설정이 없습니다(위 "RTX 노트북"의 "젯슨 연결").
 
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
@@ -64,14 +97,14 @@
 
 ## 다른 PC에서 작업할 때
 
-위 "PC"와 "연결" 표는 작업 PC 한 대에서 확인한 값이다. 다른 PC에서 이어 갈 때 git으로 옮겨지지 않는 것과 그 PC에서 준비할 것을 적는다(2026-12-06 정리. 다른 PC에서는 아직 확인하지 않음).
+위 "작업용 PC(RMS_Digital)"와 "연결" 표는 작업용 PC 한 대에서 확인한 값이다. RTX 노트북에서 확인한 값은 위 "RTX 노트북" 표에 있다. 다른 PC에서 이어 갈 때 git으로 옮겨지지 않는 것과 그 PC에서 준비할 것을 적는다(2026-12-06 정리. 다른 PC에서는 아직 확인하지 않음).
 
 | 항목 | 내용 |
 | --- | --- |
 | 저장소 | `git clone` 뒤 `main`. 진행 중인 작업은 `docs/aidlc/intents/*/aidlc-state.md`의 "현재 상태"와 "이어서 할 일"부터 읽는다 |
 | 실행 결과 `output/` | git에 없다(`.gitignore`). 기록(`measurements.md`)에는 요약과 위치(`output/run-NNN`)만 있으므로, 원본이 필요하면 작업 PC의 `output/` 폴더를 따로 복사한다(2026-12-06 약 142 MB). 젯슨 측정에 쓴 임시 스크립트의 사본도 그 안에 있다 |
 | Claude Code | 프로젝트 설정(`.claude/`)은 저장소에 있다. MATLAB MCP 서버 등록과 Claude Code의 자동 기억은 PC마다 따로라 옮겨지지 않는다 |
-| MATLAB, Python | 위 "PC" 표와 같은 판(R2026b Update 1, Python 3.12와 numpy). 표시기의 UDP 시험 보드(`sw/jetson/iq-viewer/tests/udp_board.py`)도 numpy를 쓴다 |
+| MATLAB, Python | 위 "작업용 PC(RMS_Digital)" 표와 같은 판(R2026b Update 1, Python 3.12와 numpy). 표시기의 UDP 시험 보드(`sw/jetson/iq-viewer/tests/udp_board.py`)도 numpy를 쓴다 |
 | 젯슨 연결 | USB 네트워크 어댑터의 주소를 192.168.55.100/24로 고정하고, 그 PC의 SSH 키로 젯슨에 로그인되게 한다(계정·주소는 각자의 SSH 설정에). 젯슨에서 PC의 SG(TCP 5000)에 접속하려면 그 PC에도 방화벽 규칙이 필요하다(관리자 권한, 사용자가 추가) |
 | 젯슨 시각 | 젯슨은 PC(192.168.55.100)의 시간 서버에 맞춘다(위 "시각"). 다른 PC에서 시간 서버를 켜는 방법은 이 저장소에 기록이 없다(미정). 켜지 않으면 `/jetson-preflight`의 시각 확인을 통과하지 못할 수 있다 |
 | 젯슨의 파일 | 젯슨의 `~/jetson-study/`(옮긴 코드, 젯슨 쪽 `output/`, pyqtgraph)는 PC를 바꿔도 젯슨에 남는다. 코드를 고쳤으면 `/jetson-run`으로 다시 옮기고 해시로 확인한다 |
