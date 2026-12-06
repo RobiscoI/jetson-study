@@ -6,6 +6,7 @@ classdef SignalSource < handle
     %   src = SignalSource(settings, Seed=7)
     %   src.reset(fcHz, fsHz)                   수신 설정을 받고 샘플 번호, 난수, 디지털 변조를 처음으로
     %   iq = src.step(n)                        다음 n개. int16, n x 2 (I, Q)
+    %   src.skip(n)                             n개를 만들지 않고 건너뜀(UDP 모드. 아래 "건너뛰기")
     %   src.Status                              출력 상태(구조체)
     %
     % 순서(sg-signals 설계 3.1):
@@ -20,6 +21,10 @@ classdef SignalSource < handle
     %
     % 난수: 디지털 변조의 데이터는 RandStream("mt19937ar", Seed=Seed), 잡음은 Seed+1을 쓴다.
     % 잡음은 샘플마다 I, Q 순서로 뽑는다(randn(stream, 2, n)). reset()마다 같은 씨앗으로 다시 만든다.
+    %
+    % 건너뛰기(skip): 가상 보드가 UDP 모드에서 밀려 건너뛸 때 부른다(작업 261205 sg-udp 구현 질문 Q3 A). 샘플 번호를
+    % 옮기고 디지털 변조의 건너뛴 심볼도 차례대로 뽑아 버려서, 그 뒤의 샘플은 건너뛰지 않았을 때와 같은 번호의 값이다
+    % (실제 보드에서 샘플을 잃은 것과 같음). 잡음의 난수는 건너뛰지 않는다.
 
     properties (Constant)
         FullScale = 32767
@@ -94,12 +99,7 @@ classdef SignalSource < handle
                         obj.Modulator = [];
                         b = complex(zeros(n, 1));
                     else
-                        sps = obj.FsHz / s.SymbolRate;
-                        if isempty(obj.Modulator) || ~obj.Modulator.matches(s.Modulation, sps, s.Rolloff)
-                            obj.Modulator = DigitalModulator(s.Modulation, sps, s.Rolloff, ...
-                                obj.DataStream, obj.NextSample);
-                        end
-                        b = obj.Modulator.generate(n);
+                        b = obj.modulatorFor(s).generate(n);
                     end
                 case "am"
                     m = s.AmDepthPercent / 100;
@@ -137,6 +137,25 @@ classdef SignalSource < handle
             obj.NextSample = obj.NextSample + n;
             obj.updateStatus(s, clipped);
         end
+
+        function skip(obj, n)
+            % n개를 만들지 않고 샘플 번호만 옮긴다(UDP 모드의 건너뜀, 작업 261205 sg-udp 구현 질문 Q3 A). 그 뒤 step()은
+            % 건너뛰지 않고 만들었을 때와 같은 번호의 값을 낸다: 위치, AM, FM은 샘플 번호로 계산하고 디지털 변조는 건너뛴
+            % 심볼의 데이터도 차례대로 뽑아 버린다. 잡음은 샘플 번호와 묶이지 않아 그 난수는 건너뛰지 않는다.
+            % 클리핑 통계와 Status는 다음 step()에서 바뀐다.
+            arguments
+                obj
+                n (1,1) double {mustBeInteger, mustBeNonnegative}
+            end
+            s = obj.Settings.snapshot();
+            [~, mismatch] = obj.judge(s);
+            if s.Waveform == "digital" && ~mismatch
+                obj.modulatorFor(s).skip(n);
+            else
+                obj.Modulator = [];             % step()과 같이: 디지털 변조가 아니거나 불일치이면 새로 시작한다
+            end
+            obj.NextSample = obj.NextSample + n;
+        end
     end
 
     methods (Access = private)
@@ -150,6 +169,15 @@ classdef SignalSource < handle
                 mismatch = sps ~= round(sps) || sps < 2;
             end
             active = s.RfOn && inBand && ~mismatch;
+        end
+
+        function m = modulatorFor(obj, s)
+            % 지금 설정의 디지털 변조기. 없거나 설정이 바뀌었으면 지금 샘플 번호에서 새로 시작한다.
+            sps = obj.FsHz / s.SymbolRate;
+            if isempty(obj.Modulator) || ~obj.Modulator.matches(s.Modulation, sps, s.Rolloff)
+                obj.Modulator = DigitalModulator(s.Modulation, sps, s.Rolloff, obj.DataStream, obj.NextSample);
+            end
+            m = obj.Modulator;
         end
 
         function w = noise(obj, n)

@@ -10,7 +10,14 @@ classdef SgApp < handle
     %
     % 이름-값 인수: BindAddress(기본 "192.168.55.100"), Port(5000), Period(timer 주기, 0.05 s), Seed(신호의 난수 씨앗, 1),
     % Visible(true. 화면 조작이 없는 시험에서는 false로 숨김), Source(시험용: SignalSource나 그 하위 클래스. 그 Settings를 쓴다),
-    % ScpiAddress(원격 명령을 받는 주소, "127.0.0.1"), ScpiPort(5025. 0이면 원격 명령을 열지 않음).
+    % ScpiAddress(원격 명령을 받는 주소, "127.0.0.1"), ScpiPort(5025. 0이면 원격 명령을 열지 않음),
+    % UdpAllowed(UDP DATA를 허용할지, false), UdpPeriod(UDP 송신 timer 주기, 0.005 s).
+    %
+    % - UDP DATA(팀 ICD 확장 제안의 실험 기능, sg-udp 설계 3.1): "UDP 허용"(UdpAllowed, 화면의 단추)을 켜면 표시기가
+    %   TRANSPORT로 고른 대로 DATA를 UDP로 보낸다. 연결이 있는 동안에는 바꿀 수 없다(SgApp:busy). UDP로 전송하는 동안만
+    %   두 번째 timer(이름 SgAppUdp, UdpPeriod 주기)가 가상 보드의 pump()를 불러 시간에 맞춰 조금씩 보낸다. 켜고 끄는
+    %   것은 50 ms timer가 step() 뒤에 정한다. 끄면(기본) TCP로만 보내고 지금과 같다.
+    %   설계: docs/aidlc/intents/261205-udp-data/construction/sg-udp/design.md
     %
     % - 원격 명령(SCPI 형태의 텍스트 줄, ScpiServer)은 timer의 한 주기에서 가상 보드보다 먼저 처리한다. 원격으로 바꾼 값은
     %   같은 주기에 만드는 블록부터 신호에 쓰이고, Changed 듣기로 화면 칸에도 보인다. 원격 명령 처리의 예상하지 못한
@@ -20,15 +27,20 @@ classdef SgApp < handle
     % - RF 출력은 꺼진 채 시작한다(SgSettings 기본값). 칸에서 값을 확정하면 바로 SgSettings에 넣고, 거절되면 칸을
     %   되돌리고 이유를 알림 칸에 빨간 글자로 보인다. RF 주파수 칸은 MHz로 받는다.
     % - 처음에 포트를 열지 못해도 창은 뜨고 상태가 "포트 열기 실패"다. 주소와 포트를 고쳐 [다시 열기]를 누른다.
-    % - 가상 보드는 공개 약속(생성 인수, step, State, Config, Stats, Peer, close, NoteFcn)으로만 쓴다.
+    % - 가상 보드는 공개 약속(생성 인수, step, pump, State, Config, Stats, Peer, DataPath, UdpTarget, UdpAllowed, close,
+    %   NoteFcn)으로만 쓴다.
     % - 상태 칸의 밀림: 보드의 Stats.lagSeconds(보냈어야 할 양 - 운영체제에 넘긴 양)가 0.2초를 넘으면 주황 "밀림 n.n s",
     %   0.1초 아래가 1초 이어지면 지운다(sgapp.lagIndicator). 가장 크게 밀린 값은 보드의 Stats.maxLagSeconds.
     % - TickDurations: 최근 TimerFcn 실행 시간(초, 최대 TickHistory개). 막히는 시간과 한 주기의 일을 재는 데 쓴다.
+    %   UdpTickDurations는 두 번째 timer(pump())의 것이다.
     % 설계: docs/aidlc/intents/261203-matlab-sg-jetson/construction/sg-app/design.md
 
     properties (Constant)
         NoteLines = 20          % 알림 칸에 남기는 줄 수
         StatusEvery = 5         % 상태 칸을 timer 몇 주기마다 다시 쓰는지(0.05 s x 5 = 0.25 s)
+        % UDP로 전송하는 동안의 StatusEvery(0.05 s x 20 = 1 s). 화면을 다시 쓰는 동안은 UDP 송신 timer가 돌지 못해
+        % (콜백은 겹치지 않음) 덜 자주 쓴다(sg-udp 구현 질문 Q2)
+        UdpStatusEvery = 20
         ErrorLimit = 10         % 같은 오류가 이만큼 이어지면 timer를 멈춘다
         HistorySeconds = 12     % 전송 속도(최근 1초, 10초 평균) 계산에 남기는 기록의 길이
         TickHistory = 2000      % TickDurations에 남기는 TimerFcn 실행 시간의 수
@@ -36,6 +48,8 @@ classdef SgApp < handle
 
     properties
         Verbose (1,1) logical = true    % 가상 보드의 알림과 timer 오류를 명령 창에도 출력한다
+        % "UDP 허용"(화면의 단추와 같음). 가상 보드에 넘기고, 다시 열 때도 넘긴다. 연결이 있으면 바꿀 수 없다(SgApp:busy)
+        UdpAllowed (1,1) logical = false
     end
 
     properties (SetAccess = private)
@@ -50,10 +64,15 @@ classdef SgApp < handle
         Scpi = []               % ScpiServer(원격 명령). ScpiPort가 0이거나 열지 못했으면 []
         ScpiAddress (1,1) string    % 원격 명령을 받는(열지 못했으면 받으려 한) 주소
         ScpiPort (1,1) double       % 0이면 원격 명령을 열지 않음
+        UdpPeriod (1,1) double = 0.005      % UDP 송신 timer(SgAppUdp)의 주기(초)
+        UdpTickDurations (1,:) double = []  % 최근 UDP 송신 timer의 TimerFcn(pump()) 실행 시간(초, 최대 TickHistory개)
     end
 
     properties (Access = private)
         Ticker = []
+        UdpTicker = []          % UDP로 전송하는 동안만 도는 두 번째 timer(SgAppUdp)
+        UdpErrorText (1,1) string = ""      % 두 번째 timer의 같은 오류가 이어진 횟수(ErrorText, ErrorRun과 따로 셈)
+        UdpErrorRun (1,1) double = 0
         Listener = []
         Notes (:,1) string = strings(0, 1)
         InputError (1,1) string = ""
@@ -96,6 +115,8 @@ classdef SgApp < handle
                 options.Source = []
                 options.ScpiAddress (1,1) string = "127.0.0.1"
                 options.ScpiPort (1,1) double {mustBeInteger, mustBeInRange(options.ScpiPort, 0, 65535)} = 5025
+                options.UdpAllowed (1,1) logical = false
+                options.UdpPeriod (1,1) double {mustBePositive} = 0.005
             end
             if isempty(options.Source)
                 obj.Settings = SgSettings();
@@ -114,12 +135,18 @@ classdef SgApp < handle
             obj.Port = options.Port;
             obj.ScpiAddress = options.ScpiAddress;
             obj.ScpiPort = options.ScpiPort;
+            obj.UdpAllowed = options.UdpAllowed;    % 보드가 없을 때라 값만 둔다(openBoard가 넘김)
+            obj.UdpPeriod = options.UdpPeriod;
             obj.buildUi(options.Visible);
             obj.Listener = listener(obj.Settings, "Changed", @(~, ~) obj.refreshFields());
             obj.refreshFields();
             obj.openBoard(options.BindAddress, options.Port);   % 실패해도 창은 남긴다("포트 열기 실패")
             obj.openScpi();                                     % 실패해도 창은 남긴다(원격 명령 줄 "포트 열기 실패")
             obj.refreshStatus();
+            % 두 번째 timer는 만들어만 둔다. UDP로 전송하는 동안만 50 ms timer가 켠다(syncUdpTimer).
+            obj.UdpTicker = timer("Name", "SgAppUdp", "ExecutionMode", "fixedRate", "Period", options.UdpPeriod, ...
+                "BusyMode", "drop", "TimerFcn", @(~, ~) obj.onUdpTick(), ...
+                "ErrorFcn", @(~, event) obj.onTimerFault(event));
             obj.Ticker = timer("Name", "SgApp", "ExecutionMode", "fixedRate", "Period", options.Period, ...
                 "BusyMode", "drop", "TimerFcn", @(~, ~) obj.onTick(), ...
                 "ErrorFcn", @(~, event) obj.onTimerFault(event));
@@ -136,11 +163,14 @@ classdef SgApp < handle
                 return
             end
             obj.Closed = true;
-            if ~isempty(obj.Ticker) && isvalid(obj.Ticker)
-                stop(obj.Ticker);
-                delete(obj.Ticker);
+            for t = {obj.Ticker, obj.UdpTicker}
+                if ~isempty(t{1}) && isvalid(t{1})
+                    stop(t{1});
+                    delete(t{1});
+                end
             end
             obj.Ticker = [];
+            obj.UdpTicker = [];
             if ~isempty(obj.Listener) && isvalid(obj.Listener)
                 delete(obj.Listener);
             end
@@ -189,11 +219,27 @@ classdef SgApp < handle
             %   OutOfBand, RateMismatch(경고 글, 없으면 ""), SentSamples, StreamSeconds, SentText, StreamTimeText,
             %   Config(전송 중이면 VirtualBoard.Config, 아니면 []), ConfigText, InputError, Notes(오래된 것부터),
             %   Scpi(원격 명령 줄의 글자), ScpiState("off" | "noport" | "idle" | "connected"), ScpiPeer,
-            %   ScpiCommands·ScpiErrors(지금 연결에서 센 명령 수와 오류 수, 연결이 없으면 NaN)
+            %   ScpiCommands·ScpiErrors(지금 연결에서 센 명령 수와 오류 수, 연결이 없으면 NaN),
+            %   UdpAllowed, DataPath(VirtualBoard.DataPath: "" | "tcp" | "udp"), DataPathText(전송 방식 줄의 글자),
+            %   UdpDatagrams·UdpSkipped(이 스트림에서 UDP로 보낸 DATA 수와 건너뛴 샘플 수, UDP가 아니면 NaN),
+            %   UdpText·UdpSkipText(UDP 송신 줄의 두 칸, sgapp.transportText)
             % 수신 설정과 경고 세 칸은 전송 중에만 값이 있다(설계: START 전이면 "없음", "수신 설정 없음").
             obj.mustBeOpen();
             obj.refreshStatus();
             s = obj.Last;
+        end
+
+        function set.UdpAllowed(obj, value)
+            % 연결이 있으면 SgApp:busy 오류(가상 보드도 바꾸지 않음). 보드가 있으면 그 값도 바꾸고 단추를 맞춘다.
+            if ~isempty(obj.Board) && isvalid(obj.Board) %#ok<MCSUP> 가상 보드에 같은 값을 준다
+                if obj.Board.State ~= "idle" %#ok<MCSUP>
+                    error("SgApp:busy", "연결이 있는 동안에는 UDP 허용을 바꿀 수 없습니다(지금 상태: %s).", ...
+                        sgapp.statusText(obj.Board.State)); %#ok<MCSUP>
+                end
+                obj.Board.UdpAllowed = value; %#ok<MCSUP>
+            end
+            obj.UdpAllowed = value;
+            obj.showUdpAllowed();
         end
 
         function set.Verbose(obj, value)
@@ -219,6 +265,7 @@ classdef SgApp < handle
                 return
             end
             board.Verbose = obj.Verbose;
+            board.UdpAllowed = obj.UdpAllowed;      % 새 보드는 대기 상태라 바꿀 수 있다
             board.NoteFcn = @(text) obj.addNote(text);
             obj.Board = board;
             obj.BindAddress = address;
@@ -230,6 +277,7 @@ classdef SgApp < handle
             % 먼저 Board를 비운다. 닫는 동안 timer가 끼어들어도 지운 객체를 부르지 않게 하려는 것이다.
             board = obj.Board;
             obj.Board = [];
+            obj.syncUdpTimer();             % 보드가 없으면 두 번째 timer는 멈춘다
             if ~isempty(board) && isvalid(board)
                 board.NoteFcn = [];
                 delete(board);              % VirtualBoard.delete가 서버를 닫는다
@@ -323,8 +371,13 @@ classdef SgApp < handle
                 if ~isempty(obj.Board) && isvalid(obj.Board)
                     obj.Board.step();
                 end
+                udp = obj.syncUdpTimer();
                 obj.TickCount = obj.TickCount + 1;
-                if mod(obj.TickCount, obj.StatusEvery) == 0
+                every = obj.StatusEvery;
+                if udp
+                    every = obj.UdpStatusEvery;
+                end
+                if mod(obj.TickCount, every) == 0
                     obj.refreshStatus();
                 end
                 obj.ErrorRun = 0;
@@ -338,36 +391,90 @@ classdef SgApp < handle
             end
         end
 
-        function onTickError(obj, err)
-            % 예상하지 못한 오류: 알림에 적고 다음 주기에 계속한다. 같은 오류가 ErrorLimit번 이어지면 멈춘다.
-            key = string(err.identifier) + " " + string(err.message);
-            if key == obj.ErrorText
-                obj.ErrorRun = obj.ErrorRun + 1;
-            else
-                obj.ErrorText = key;
-                obj.ErrorRun = 1;
+        function onTickError(obj, err, udp)
+            % 예상하지 못한 오류: 알림에 적고 다음 주기에 계속한다. 같은 오류가 ErrorLimit번 이어지면 두 timer를 모두
+            % 멈춘다. udp가 true이면 두 번째 timer(pump())의 오류다. 이어진 횟수는 timer마다 따로 센다(한 timer가
+            % 성공해도 다른 timer의 횟수를 지우지 않게).
+            if nargin < 3
+                udp = false;
             end
-            obj.addNote(sprintf("오류(%d번 연속): %s", obj.ErrorRun, SgApp.firstLine(err.message)));
+            key = string(err.identifier) + " " + string(err.message);
+            if udp
+                [obj.UdpErrorText, obj.UdpErrorRun] = SgApp.countError(obj.UdpErrorText, obj.UdpErrorRun, key);
+                run = obj.UdpErrorRun;
+                what = "UDP 송신 ";
+            else
+                [obj.ErrorText, obj.ErrorRun] = SgApp.countError(obj.ErrorText, obj.ErrorRun, key);
+                run = obj.ErrorRun;
+                what = "";
+            end
+            obj.addNote(sprintf("%s오류(%d번 연속): %s", what, run, SgApp.firstLine(err.message)));
             if obj.Verbose
-                fprintf(2, "%s [SG 화면] timer 오류(%d번 연속): %s\n", ...
-                    string(datetime("now", "Format", "HH:mm:ss.SSS")), obj.ErrorRun, ...
+                fprintf(2, "%s [SG 화면] %stimer 오류(%d번 연속): %s\n", ...
+                    string(datetime("now", "Format", "HH:mm:ss.SSS")), what, run, ...
                     getReport(err, "extended", "hyperlinks", "off"));
             end
-            if obj.ErrorRun >= obj.ErrorLimit
+            if run >= obj.ErrorLimit
                 obj.Halted = true;
-                if ~isempty(obj.Ticker) && isvalid(obj.Ticker)
-                    stop(obj.Ticker);       % 이 timer의 콜백 안에서 불러도 된다
-                end
-                obj.addNote(sprintf("같은 오류가 %d번 이어져 timer를 멈춤(창은 남김)", obj.ErrorRun));
+                obj.stopTimers();           % timer의 콜백 안에서 불러도 된다
+                obj.addNote(sprintf("같은 오류가 %d번 이어져 timer를 멈춤(창은 남김)", run));
                 obj.refreshStatus();
             end
         end
 
         function onTimerFault(obj, event)
-            % TimerFcn 밖의 오류로 timer가 멈췄을 때. TimerFcn 안의 오류는 onTickError가 받는다.
+            % TimerFcn 밖의 오류로 timer가 멈췄을 때. TimerFcn 안의 오류는 onTickError가 받는다. 두 timer를 모두 멈춘다.
             obj.Halted = true;
+            obj.stopTimers();
             obj.addNote("timer가 오류로 멈춤: " + SgApp.firstLine(event.Data.message));
             obj.refreshStatus();
+        end
+
+        function stopTimers(obj)
+            for t = {obj.Ticker, obj.UdpTicker}
+                if ~isempty(t{1}) && isvalid(t{1})
+                    stop(t{1});
+                end
+            end
+        end
+
+        %% UDP 송신 timer (sg-udp)
+        function onUdpTick(obj)
+            % 두 번째 timer: UDP로 전송 중이면 보낼 때가 된 DATA를 보낸다(VirtualBoard.pump).
+            began = tic;
+            try
+                board = obj.Board;
+                if ~isempty(board) && isvalid(board)
+                    board.pump();
+                end
+                obj.UdpErrorRun = 0;
+                obj.UdpErrorText = "";
+            catch err
+                obj.onTickError(err, true);
+            end
+            obj.UdpTickDurations(end + 1) = toc(began);
+            if numel(obj.UdpTickDurations) > obj.TickHistory
+                obj.UdpTickDurations(1) = [];
+            end
+        end
+
+        function want = syncUdpTimer(obj)
+            % 두 번째 timer를 UDP로 전송하는 동안만 돌린다(설계 3.1 "UDP 송신"). 멈춘 상태(Halted)면 켜지 않는다.
+            % 돌려야 하는지를 돌려준다(onTick이 상태 칸을 다시 쓰는 주기를 고르는 데 씀).
+            want = false;
+            t = obj.UdpTicker;
+            if isempty(t) || ~isvalid(t)
+                return
+            end
+            board = obj.Board;
+            want = ~obj.Halted && ~isempty(board) && isvalid(board) && board.State == "streaming" && ...
+                board.DataPath == "udp";
+            running = strcmp(t.Running, "on");
+            if want && ~running
+                start(t);
+            elseif ~want && running
+                stop(t);
+            end
         end
 
         %% 설정 칸
@@ -448,6 +555,29 @@ classdef SgApp < handle
             end
         end
 
+        function onUdpAllowed(obj, value)
+            % "UDP 허용" 단추. 바꿀 수 없으면(연결 중) 단추를 되돌리고 알림에 적는다.
+            try
+                obj.UdpAllowed = value;
+            catch err
+                obj.addNote("UDP 허용을 바꾸지 못함: " + SgApp.firstLine(err.message));
+                obj.showUdpAllowed();
+                return
+            end
+            obj.addNote("UDP 허용: " + SgApp.onOffText(obj.UdpAllowed));
+            obj.refreshStatus();
+        end
+
+        function showUdpAllowed(obj)
+            % "UDP 허용" 단추를 UdpAllowed에 맞춘다.
+            if ~obj.hasUi() || ~isfield(obj.Controls, "UdpAllowed")
+                return
+            end
+            button = obj.Controls.UdpAllowed;
+            SgApp.setIfChanged(button, "Value", obj.UdpAllowed);
+            SgApp.setIfChanged(button, "Text", SgApp.onOffText(obj.UdpAllowed));
+        end
+
         %% 알림
         function addNote(obj, text)
             obj.Notes = sgapp.addNote(obj.Notes, text, datetime("now"), obj.NoteLines);
@@ -482,6 +612,10 @@ classdef SgApp < handle
             SgApp.setIfChanged(c.Mismatch, "FontColor", obj.pick(startsWith(s.RateMismatch, "심볼률 불일치"), obj.Orange));
             SgApp.setIfChanged(c.Sent, "Text", s.SentText);
             SgApp.setIfChanged(c.StreamTime, "Text", s.StreamTimeText);
+            SgApp.setIfChanged(c.DataPath, "Text", s.DataPathText);
+            SgApp.setIfChanged(c.UdpSent, "Text", s.UdpText);
+            SgApp.setIfChanged(c.UdpSkipped, "Text", s.UdpSkipText);
+            SgApp.setIfChanged(c.UdpSkipped, "FontColor", obj.pick(s.UdpSkipped > 0, obj.Orange));
             for name = obj.ConfigNames
                 SgApp.setIfChanged(c.("Config" + name), "Text", s.ConfigText.(name));
             end
@@ -489,6 +623,7 @@ classdef SgApp < handle
             SgApp.setIfChanged(c.Address, "Enable", unlocked);
             SgApp.setIfChanged(c.Port, "Enable", unlocked);
             SgApp.setIfChanged(c.Reopen, "Enable", unlocked);
+            SgApp.setIfChanged(c.UdpAllowed, "Enable", unlocked);
         end
 
         function s = computeStatus(obj)
@@ -554,6 +689,26 @@ classdef SgApp < handle
             s.ScpiPeer = scpi.Peer;
             s.ScpiCommands = scpi.Commands;
             s.ScpiErrors = scpi.Errors;
+            % 전송 방식과 UDP 송신(sg-udp). UDP 송신의 수는 DATA 경로가 UDP일 때만(이 스트림에서 센 값)
+            s.UdpAllowed = obj.UdpAllowed;
+            s.DataPath = "";
+            target = "";
+            s.UdpDatagrams = NaN;
+            s.UdpSkipped = NaN;
+            if portOpen
+                s.DataPath = obj.Board.DataPath;
+                target = obj.Board.UdpTarget;
+                if s.DataPath == "udp"
+                    s.UdpDatagrams = stats.udpDatagrams;
+                    s.UdpSkipped = stats.udpSkippedSamples;
+                end
+            end
+            if s.DataPath == "udp"
+                [s.DataPathText, s.UdpText, s.UdpSkipText] = sgapp.transportText(s.DataPath, Target = target, ...
+                    Datagrams = s.UdpDatagrams, Skipped = s.UdpSkipped);
+            else
+                [s.DataPathText, s.UdpText, s.UdpSkipText] = sgapp.transportText(s.DataPath);
+            end
         end
 
         function [rate1, rate10] = updateRates(obj, now, streaming)
@@ -656,7 +811,7 @@ classdef SgApp < handle
 
             % 연결과 수신 설정(읽기 전용)
             row = uigridlayout(main, [1 2], "ColumnWidth", {"1x", "1x"}, "RowHeight", {"fit"}, "Padding", 0);
-            g = SgApp.panelGrid(row, "연결", [6 2]);
+            g = SgApp.panelGrid(row, "연결", [8 2]);
             SgApp.place(uilabel(g, "Text", "접속을 받을 주소"), 1, 1);
             c.Address = SgApp.place(uieditfield(g, "text", "Value", char(obj.BindAddress)), 1, 2);
             SgApp.place(uilabel(g, "Text", "포트"), 2, 1);
@@ -669,6 +824,11 @@ classdef SgApp < handle
             c.Peer = SgApp.place(uilabel(g, "Text", ""), 5, 2);
             SgApp.place(uilabel(g, "Text", "원격 명령"), 6, 1);           % 주소와 포트는 실행 인수로만 정한다
             c.Scpi = SgApp.place(uilabel(g, "Text", ""), 6, 2);
+            SgApp.place(uilabel(g, "Text", "UDP 허용"), 7, 1);            % 실험 기능(sg-udp). 연결 중에는 흐림
+            c.UdpAllowed = SgApp.place(uibutton(g, "state", "Text", "끔", "Value", obj.UdpAllowed, ...
+                "ValueChangedFcn", @(src, ~) obj.onUdpAllowed(src.Value)), 7, 2);
+            SgApp.place(uilabel(g, "Text", "전송 방식"), 8, 1);
+            c.DataPath = SgApp.place(uilabel(g, "Text", "-"), 8, 2);
             g = SgApp.panelGrid(row, "수신 설정 (표시기가 정한 값, 읽기 전용)", [6 2]);
             titles = ["중심 주파수", "샘플률", "채널", "RF 대역폭", "이득 방식·값", "패킷 샘플 수"];
             for k = 1:numel(titles)
@@ -677,7 +837,7 @@ classdef SgApp < handle
             end
 
             % 상태
-            g = SgApp.panelGrid(main, "상태", [8 3], {"fit", "1x", "1x"});
+            g = SgApp.panelGrid(main, "상태", [9 3], {"fit", "1x", "1x"});
             c.Rf = SgApp.statusRow(g, 1, "RF 출력");
             [c.Rate, c.Rate10] = SgApp.statusRow(g, 2, "실제 전송 속도", true);
             [c.Lag, c.LagMax] = SgApp.statusRow(g, 3, "밀림", true);
@@ -686,6 +846,7 @@ classdef SgApp < handle
             c.Mismatch = SgApp.statusRow(g, 6, "심볼률 불일치");
             c.Sent = SgApp.statusRow(g, 7, "보낸 샘플 수(채널당)");
             c.StreamTime = SgApp.statusRow(g, 8, "스트림 시간");
+            [c.UdpSent, c.UdpSkipped] = SgApp.statusRow(g, 9, "UDP 송신", true);
 
             % 알림: 입력 오류(빨간 글자, 다음에 받아들여진 값이 있으면 지움)와 최근 알림
             p = uipanel(main, "Title", "알림 (새 알림이 위)");
@@ -694,6 +855,7 @@ classdef SgApp < handle
             c.Notes = uitextarea(g, "Editable", "off", "Value", "");
 
             obj.Controls = c;
+            obj.showUdpAllowed();
             f.Visible = visible;
         end
 
@@ -764,6 +926,24 @@ classdef SgApp < handle
             % 오류 글의 첫 줄(여러 줄인 오류 글에서 뒤의 안내를 뺀다).
             lines = splitlines(string(message));
             text = strip(lines(1));
+        end
+
+        function text = onOffText(tf)
+            if tf
+                text = "켬";
+            else
+                text = "끔";
+            end
+        end
+
+        function [text, run] = countError(text, run, key)
+            % 같은 오류(key)가 이어진 횟수를 센다(onTickError).
+            if key == text
+                run = run + 1;
+            else
+                text = key;
+                run = 1;
+            end
         end
     end
 end

@@ -3,6 +3,7 @@
 이 저장소에서 만드는 프로그램의 구성과 데이터 흐름을 적습니다.
 
 - 상태(2026-12-05): 작업 단위 여섯 개를 구현했습니다. B1 `stream-skeleton`(가상 보드, CW 톤, 스펙트럼 창), B2 `sg-signals`(신호 생성)와 `sg-app`(SG 화면), B3 `viewer-core`와 `viewer-mod`(젯슨 표시기), B4 `sg-scpi`(SG 원격 명령). 시험한 범위는 단위마다 다릅니다(PC 안, 젯슨 안, PC ↔ 젯슨 USB 구간. 원격 명령은 PC 안에서만). 전체 빌드·시험(3.5)과 운영 단계(4)는 아직입니다. 결과는 단위마다 `aidlc/intents/261203-matlab-sg-jetson/construction/<단위>/measurements.md`에 있습니다.
+- UDP DATA(실험 기능, 팀에 제안한 ICD 확장): 작업 `261205-udp-data`에서 형식(`sdrp-udp`), 표시기의 UDP 수신(`viewer-udp`), SG의 UDP 송신(`sg-udp`)을 만들었습니다(2026-12-05–06). 기본은 TCP이고 위 그림은 TCP 모드입니다. 결과는 `aidlc/intents/261205-udp-data/construction/<단위>/measurements.md`에 있습니다.
 - 근거: [`aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md`](aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md)
 - 데이터 형식: [`interface.md`](interface.md)
 
@@ -26,20 +27,21 @@ PC (Windows, MATLAB R2026b)                        젯슨 (Jetson Nano 2GB)
 | 구성 요소 | 실행 위치 | 역할 | 코드 위치 |
 | --- | --- | --- | --- |
 | MATLAB SG | PC | 기저대역 IQ(CW 톤, 디지털 변조, AM·FM, 잡음)를 끊김 없이 만든다. 화면과 원격 명령으로 제어한다 | `sw/host/matlab-sg/` |
-| 가상 보드 | PC (SG 안) | 팀 SDR ICD v1.0의 보드처럼 접속을 받고, 수신 설정대로 IQ를 보낸다 | `sw/host/matlab-sg/` |
+| 가상 보드 | PC (SG 안) | 팀 SDR ICD v1.0의 보드처럼 접속을 받고, 수신 설정대로 IQ를 보낸다. "UDP 허용"을 켜면 표시기가 고른 대로 DATA를 UDP로 보낸다(실험 기능, 아래 "데이터 흐름") | `sw/host/matlab-sg/` |
 | 표시기 | 젯슨 | ICD의 PC처럼 접속해 수신 설정을 보내고, 받은 IQ의 손실을 검사해 HDMI 모니터에 그래프로 그린다 | `sw/jetson/iq-viewer/` |
 | ICD 공통 모듈과 참조 구현 | PC, 젯슨 | 패킷을 만들고 읽는 Python 모듈, 시험 상대로 쓰는 모의 보드와 클라이언트, 시험 벡터 | `sw/shared/sdrp/` |
 
 ## 데이터 흐름
 
 1. 가상 보드가 포트를 열고 기다린다.
-2. 표시기가 접속해 수신 설정(중심 주파수, 샘플률, 채널, 블록 크기 등)을 CONFIG로 보내고, ACK를 받으면 START를 보낸다.
-3. 가상 보드가 그 샘플률로 IQ를 만들어 DATA로 보낸다. 신호의 위치는 SG의 RF 주파수와 수신 중심 주파수의 차이로 정해진다. SG의 설정을 바꾸면 이어지는 샘플부터 바뀐다.
+2. 표시기가 접속해 수신 설정(중심 주파수, 샘플률, 채널, 블록 크기 등)을 CONFIG로 보내고, ACK를 받으면 START를 보낸다. UDP 모드(실험 기능)를 고르면 CONFIG 뒤에 TRANSPORT로 DATA를 받을 UDP 포트를 알린다.
+3. 가상 보드가 그 샘플률로 IQ를 만들어 DATA로 보낸다(UDP 모드면 DATA만 UDP로). 신호의 위치는 SG의 RF 주파수와 수신 중심 주파수의 차이로 정해진다. SG의 설정을 바꾸면 이어지는 샘플부터 바뀐다.
 4. 표시기의 수신 스레드가 DATA를 받아 `first_sample`과 `seq`를 검사하고 버퍼에 쌓는다.
 5. 표시기의 화면 타이머가 버퍼의 최신 구간으로 켜져 있는 그래프만 계산해 그린다.
 6. 표시기에서 정지하거나 수신 설정을 바꾸면 STOP을 보내고, ACK를 받은 뒤 다시 CONFIG와 START를 보낸다.
 
-- 젯슨이 느리면 TCP가 가상 보드의 전송을 멈추게 하고, 가상 보드는 샘플을 버리지 않고 기다린다.
+- TCP 모드(기본): 젯슨이 느리면 TCP가 가상 보드의 전송을 멈추게 하고, 가상 보드는 샘플을 버리지 않고 기다린다.
+- UDP 모드(실험 기능. SG에서 "UDP 허용"을 켜고 표시기가 TRANSPORT로 고를 때): 명령과 ACK는 TCP, DATA만 UDP로 간다. 가상 보드는 기다리지 않는다. UDP로 보내는 동안만 도는 두 번째 `timer`(5 ms)가 시간에 맞춰 한 번에 10–20 ms 분량까지 보낸다. 젯슨이 느리면 젯슨의 소켓 버퍼가 넘쳐 데이터그램을 잃고, MATLAB이 바빠 0.2초 넘게 밀리면 가상 보드가 그만큼 건너뛴다. 어느 쪽이든 표시기가 `seq`와 `first_sample`로 센다([UDP 모드](interface.md#udp-모드-실험-기능-팀-icd-확장-제안))
 - SG의 RF 출력을 끄면 값이 0인 샘플이 간다. 전송은 이어진다.
 
 ## 실제 보드와의 관계
