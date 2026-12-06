@@ -43,10 +43,10 @@
 
 #### fw-board (B1)
 
-- [-] 3.1 기능 설계
-- [-] 3.2 비기능 설계
-- [-] 3.3 구현 계획
-- [ ] 3.4 구현
+- [x] 3.1 기능 설계
+- [x] 3.2 비기능 설계
+- [x] 3.3 구현 계획
+- [-] 3.4 구현
 
 #### viewer-preset (B1)
 
@@ -89,8 +89,8 @@
 
 ## 현재 상태
 
-- **현재 단계**: `fw-board`(B1)의 3.1–3.3 설계 (진행 중, 2026-12-06 21:59 시작. 2.4–2.5는 2026-12-06 21:59 승인)
-- **다음 단계**: `construction/fw-board/design.md`에 3.1–3.3을 쓰고 함께 승인을 요청한다. 코드는 3.3 승인 뒤(3.4)에 쓴다
+- **현재 단계**: `fw-board`(B1)의 3.4 구현 (진행 중, 2026-12-06 22:08 시작. 3.1–3.3은 2026-12-06 22:08 승인)
+- **다음 단계**: `construction/fw-board/design.md`의 구현 순서 1–7대로 만들고 시험한 뒤 3.4 승인을 요청한다
 - **대기 중인 결정**:
   - (정함, 12-06 21:52) 2.3 Q1 A: 젯슨 유선 주소는 설정 하나에 주소 두 개(보드 대역 192.168.10.10, PC 대역)
   - (정함, 12-06 21:43) 2.2 Q1 A: 젯슨 유선 포트에 고정 주소(PC 대역용, 보드 대역용)를 넣음. 사용자가 `sudo`로 실행
@@ -102,11 +102,11 @@
   - (정함, 12-05 23:38) 2.1 Q2 A: 펌웨어는 사용자가 Vitis가 있는 PC에서 올림
   - (정함, 12-05 23:38) 2.1 Q3: 보드 연결은 보드를 받은 뒤. 지금은 PC와 젯슨이 USB와 랜선으로 둘 다 이어져 있고 속도 차이를 보려 함
   - (정함, 12-05 23:38) 2.1 Q4 C: Notion 페이지는 따로 두고, 보드 시험 때 사용자가 SDR 페이지 아래로 옮겨 달라고 요청함
-- **마지막 갱신**: 2026-12-06T21:59+09:00
+- **마지막 갱신**: 2026-12-06T22:08+09:00
 
 ## 이어서 할 일
 
 - 마지막으로 끝낸 것: 2.1 승인(12-05 23:38). 산출물 `inception/reverse-engineering.md`와 질문 파일(답 받음). 구성도는 draw.io 파일(`inception/flow.drawio`)로 두고, 과정은 Notion 비공개 초안 페이지 "실제 보드 수신을 젯슨 화면에 표시 — 과정 기록"에 정리함(사용자 요청 12-05: 과정은 Notion에, 구성은 draw.io로). 단계가 끝날 때마다 두 곳을 함께 갱신한다
-- 다음 행동: `fw-board`의 설계. 팀 `icd_server.c`(`aa2e848`)의 동작을 읽어 흉내 서버 `sw/shared/sdrp/fw_board.py`와 수신 스크립트 `rx_rate.py`의 동작, 시험, 구현 순서를 `construction/fw-board/design.md`에 쓴다. 순서는 `inception/units.md`: B1(`fw-board` → `viewer-preset`) → B2(`sg-exe`) → B3(`viewer-bundle` → `jetson-lan`) → 3.5. 승인된 결정을 `docs/architecture.md`·`docs/interface.md`에 반영하는 일은 구현 단위에서 다른 작업의 세션과 맞춰 한다
+- 다음 행동: `fw-board` 3.4 구현. `sw/shared/sdrp/fw_board.py`, `rx_rate.py`, `tests/test_fw_board.py`를 쓰고 PC에서 시험·루프백 측정 → 젯슨 단위 시험(`/jetson-run`, 젯슨 연결 필요) → `icd-checker`, `result-reviewer` → README와 `construction/fw-board/measurements.md`. 그 뒤 순서는 `inception/units.md`: `viewer-preset` → B2(`sg-exe`) → B3(`viewer-bundle` → `jetson-lan`) → 3.5
 - 다른 작업과의 관계: 표시기(`sw/jetson/iq-viewer`)는 작업 261205-udp-data의 `viewer-udp` 3.4가 고치는 중이다(다른 Claude Code 세션). 이 작업에서 표시기나 SG 파일을 고치기 전에 그 세션에 먼저 알린다. 작업 261203-matlab-sg-jetson의 3.5와 `/port-to-sdr` 결정은 그대로 남아 있다
 - 하지 않은 것: 보드를 연결하지 않았으므로 보드에서 확인한 값은 없다. 이 작업의 문서에 적힌 보드 관련 내용은 팀 저장소의 문서와 소스에서 읽은 것이다
