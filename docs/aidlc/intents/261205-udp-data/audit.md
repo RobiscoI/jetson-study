@@ -322,3 +322,33 @@
 - **결정한 사람**: AI 도우미 (절차에 따름)
 
 ---
+
+## 시험 결과
+
+- **시각**: 2026-12-06T21:46+09:00
+- **사건**: 시험 결과
+- **단계**: 3.1–3.3 `sg-udp`
+- **내용**: 설계 전 측정(PC, MATLAB R2026b Update 1, .NET Framework 4.8, 저장소 코드 없이 .NET 소켓과 timer만, 합성 바이트, `output/pc-run-sgudp01`, 21:35–21:42). keepalive `TCP_KEEPIDLE` 2·`TCP_KEEPINTVL` 1·`TCP_KEEPCNT` 3을 번호로 넣고 같은 값을 읽음(A-07 확인). timer Period 5 ms의 실제 간격은 데스크톱 MATLAB 중앙값 5.25–5.37 ms(95번째 6.14–6.28), `matlab -batch` 15.78–15.83 ms(A-08 관측). 닫힌 UDP 포트로 보내기는 실패하지 않고 `Available` 1, `Receive` 10054(A-09 확인). TCP가 듣는 5000에 UDP 5000을 묶을 수 있고 두 번째 묶기는 10048. 1,472바이트 `SendTo` 하나 중앙값 39–40 µs(95번째 52–69 µs, 40번). 이 결과로 `construction/sg-udp/design.md`(3.1–3.3)를 쓰고 `requirements.md`의 A-07–A-09 상태를 고쳤다. 질문 파일 없이 AI 도우미가 정한 것 12가지를 설계의 "승인 때 확인할 것"에 적어 승인을 요청한다.
+- **결정한 사람**: AI 도우미 (측정과 설계), 승인은 사용자
+
+---
+
+## 승인
+
+- **시각**: 2026-12-06T21:51+09:00 (사용자 메시지를 받은 뒤 처음 `date`로 확인한 시각)
+- **사건**: 승인
+- **단계**: 3.1–3.3 `sg-udp`
+- **내용**: `construction/sg-udp/design.md`(기능 설계, 비기능 설계와 PC 측정 `output/pc-run-sgudp01`, 구현 계획)를 승인. 승인 요청 때 알린 AI 도우미의 결정 1–12도 확인: UDP 전송 동안만 도는 5 ms timer와 `VirtualBoard.pump()`, 한 번에 10 ms 분량까지와 0.2초 넘게 밀리면 건너뜀(건너뛴 샘플은 만들지 않음, 막힘도 건너뜀으로 셈), `-batch`에서는 `UdpBurst`를 올려 씀, UDP 소켓은 연결마다 (TCP의 내 주소, 서버 포트)에 묶고 비차단·송신 버퍼 1 MiB·`SendTo`, TRANSPORT 검사 순서(허용 끔은 길이와 관계없이 −38), keepalive 2·1·3과 끊긴 까닭 기록, 받는 포트 닫힘은 세고 계속 보냄·그 밖의 송신 실패는 연결을 닫음·ACK(STOP, −5)를 쓰지 않음, 통계 키, 화면 줄과 `sgapp.transportText`, 시험용 보호 메서드·속성, ADR-03·ADR-04 유지와 A-07–A-09 상태, G1–G3에 젯슨 연결 필요. 승인과 함께 설계, `inception/requirements.md`, 기록을 커밋한다.
+- **결정한 사람**: 사용자 (이번 대화의 "승인")
+
+---
+
+## 단계 시작
+
+- **시각**: 2026-12-06T21:51+09:00
+- **사건**: 단계 시작
+- **단계**: 3.4 `sg-udp`
+- **내용**: 설계를 커밋하고 push한 뒤 시작. 고칠 SG 폴더(`sw/host/matlab-sg/`)와 `docs/interface.md`, `docs/architecture.md`, `docs/environment.md`에 커밋하지 않은 변경이 없음을 `git status`로 확인했다. 다른 작업 `261205-board-rx`(2.3 진행 중, 커밋하지 않은 기록 있음)의 결정 초안은 SG 폴더에 새 파일(`sg_main.m`, `build_sg_exe.m`)만 더하고 SG README·`docs/interface.md`·`docs/environment.md`·`docs/architecture.md`를 고칠 계획이라, 이 단위가 고칠 파일을 그 세션에 알린다.
+- **결정한 사람**: AI 도우미 (절차에 따름)
+
+---
