@@ -87,8 +87,8 @@ New-NetFirewallRule -DisplayName "SDRP 5000 (Jetson LAN)" -Direction Inbound -Ac
 
 ### 바꿀 파일
 
-- [ ] `docs/board-hookup.md` (새 문서, FR-09)
-- [ ] `docs/aidlc/intents/261205-board-rx/construction/jetson-lan/measurements.md`
+- [x] `docs/board-hookup.md` (새 문서, FR-09. 초안. "보드 없이 해 보기"의 유선 결과는 "나"에서 채움)
+- [-] `docs/aidlc/intents/261205-board-rx/construction/jetson-lan/measurements.md` ("가"만 적음. "나"의 결과를 더해야 끝남)
 - [ ] `docs/environment.md`: 젯슨 유선 설정, PC 방화벽 규칙, 화면 보호기와 화면 합성 프로그램의 CPU 사용(다른 작업의 변경이 커밋된 뒤에 고친다)
 - 고치지 않는 것: `sw/` 아래의 코드.
 

@@ -223,12 +223,12 @@ python3 sw/jetson/iq-viewer/tests/udp_board.py --bind 0.0.0.0 --port 5002 --once
 저장소 최상위에서 실행합니다. PC(Python 3.12)와 젯슨(Python 3.6.9) 양쪽에서 돌립니다.
 
 ```bash
-python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v     # 212개
+python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v     # 213개
 ```
 
 UDP 모드의 시험은 `test_client_udp.py`(시험 상대 `udp_board.py`), `test_lateness.py`와 `test_view.py`, `test_window.py`에 더한 것입니다.
 `test_preset.py`(17개)는 `--preset`과 보드가 거절할 때의 표시를 보드 흉내 서버(`sw/shared/sdrp/fw_board.py`)에 붙여 시험합니다.
-`test_bundle.py`(20개)는 묶음 만들기와 실행 스크립트를 시험합니다. 시험이 만든 작은 가짜 패키지 파일을 쓰고, 실제 pyqtgraph 패키지 파일이 `vendor/`에 있으면 그것으로도 만들어 봅니다(없으면 1개 건너뜀). 실행 스크립트 시험 8개는 `sh`가 있을 때만 돕니다. git 저장소가 아닌 사본(젯슨)에서는 1개를 건너뜁니다.
+`test_bundle.py`(21개)는 묶음 만들기와 실행 스크립트를 시험합니다. 시험이 만든 작은 가짜 패키지 파일을 쓰고, 실제 pyqtgraph 패키지 파일이 `vendor/`에 있으면 그것으로도 만들어 봅니다(없으면 1개 건너뜀). 실행 스크립트 시험 8개는 `sh`가 있을 때만 돕니다. git 저장소가 아닌 사본(젯슨)에서는 1개를 건너뜁니다.
 `test_window.py`(20개)와 `test_preset.py`의 창 시험(2개)은 PyQt5와 pyqtgraph가 있을 때만 돌고, 없으면 건너뜁니다(PC). 젯슨에서는 창을 띄우지 않도록 `QT_QPA_PLATFORM=offscreen`으로 돌립니다.
 심볼 계산 시험은 MATLAB 신호원으로 만든 시험 벡터(`sw/shared/test-vectors/sg-signals/`)를 씁니다. 젯슨으로 옮길 때 이 폴더도 같은 상대 위치에 옮깁니다.
 
