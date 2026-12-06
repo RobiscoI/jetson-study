@@ -1,6 +1,6 @@
 # 작업 단위 설계: viewer-preset
 
-- 상태: 3.1–3.3 승인 (2026-12-06 23:13, 승인한 사람: 사용자), 3.4 구현 중. 질문의 답: Q1 A, Q2 A([`design-questions.md`](design-questions.md))
+- 상태: 3.1–3.3 승인 (2026-12-06 23:13, 승인한 사람: 사용자). 3.4는 2026-12-07 01:21에 사용자의 사전 지시에 따라 권장안으로 넘어감(사용자 확인 대기, [`measurements.md`](measurements.md)). 질문의 답: Q1 A, Q2 A([`design-questions.md`](design-questions.md))
 - 묶음: B1. 관련 요구사항: FR-01, FR-02. 결정: ADR-02. 가정 D-05(`board` 프리셋의 대역폭)를 여기서 정한다
 - 기대는 것: `fw-board`(승인 2026-12-06, 커밋 `8cf92ea`)의 `fw_board.py`. 그 서버는 팀 펌웨어의 소스를 읽고 만든 흉내이고 보드와 견줘 본 적이 없다. 이 단위의 결과도 "보드에서 됨"이 아니다.
 
@@ -69,11 +69,11 @@
 
 ### 바꿀 파일
 
-- [ ] `sw/jetson/iq-viewer/iqviewer/__main__.py`: `PRESETS`, `--preset`, 네 옵션의 기본값 처리, 도움말
-- [ ] `sw/jetson/iq-viewer/iqviewer/report.py`: 요약에 `preset` 한 칸
-- [ ] `sw/jetson/iq-viewer/tests/test_preset.py`: 새 파일(아래 시험)
-- [ ] `sw/jetson/iq-viewer/README.md`: "보드(흉내 서버)에 붙이기" 절, 옵션 표에 `--preset`
-- [ ] `docs/aidlc/intents/261205-board-rx/construction/viewer-preset/measurements.md`: 시험과 측정 결과
+- [x] `sw/jetson/iq-viewer/iqviewer/__main__.py`: `PRESETS`, `--preset`, 네 옵션의 기본값 처리, 도움말
+- [x] `sw/jetson/iq-viewer/iqviewer/report.py`: 요약에 `preset` 한 칸(구현에서 `bw_hz`, `full_scale`도 더함)
+- [x] `sw/jetson/iq-viewer/tests/test_preset.py`: 새 파일(아래 시험)
+- [x] `sw/jetson/iq-viewer/README.md`: "보드(흉내 서버)에 붙이기" 절, 옵션 표에 `--preset`
+- [x] `docs/aidlc/intents/261205-board-rx/construction/viewer-preset/measurements.md`: 시험과 측정 결과
 - 고치지 않는 것: `client.py`, `view.py`, `window.py`, `run_viewer.sh`, `sw/shared/sdrp/`, SG.
 - 다른 작업(261205-udp-data)과의 겹침: 표시기 파일은 그 작업이 고쳤고 지금은 커밋돼 있다(`1faf4ec`). 고치기 전에 그 세션에 알리고, 그 세션이 젯슨에서 표시기로 측정하는 동안은 젯슨의 표시기 폴더를 바꾸지 않는다.
 
