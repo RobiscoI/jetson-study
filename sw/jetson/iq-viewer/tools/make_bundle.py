@@ -244,9 +244,10 @@ def build(repo, deb, out, deb_sha256=PYQTGRAPH_DEB_SHA256, info=None):
     deb_sha256: .deb가 가져야 하는 해시(시험에서 가짜 .deb를 쓸 때만 바꾼다).
     info: source_info()의 결과. 주지 않으면 git에서 읽는다(시험과 git이 없는 곳에서는 직접 준다).
     """
+    # 패키지 파일을 먼저 확인한다(승인된 파일이 아니면 다른 것을 읽기 전에 그만둔다).
+    vendor, copyright_text = read_deb(deb, deb_sha256)
     if info is None:
         info = source_info(repo)
-    vendor, copyright_text = read_deb(deb, deb_sha256)
     files = collect_sources(repo)
     for rel, data in vendor.items():
         files["vendor/pyqtgraph/" + rel] = data

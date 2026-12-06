@@ -234,6 +234,7 @@ class BundleContentTest(BundleCase):
         code = make_bundle.main(["--deb", self.deb, "--out", target], out=out, err=err)
         self.assertEqual(code, 1)
         self.assertIn("묶음을 만들지 못했습니다", err.getvalue())
+        self.assertIn("SHA-256이 다릅니다", err.getvalue())
         self.assertEqual(out.getvalue(), "")
         self.assertFalse(os.path.exists(target))
 
@@ -378,6 +379,13 @@ class LauncherTest(BundleCase):
         self.assertEqual(args[1:], ["--preset", "board", "--host", "192.0.2.7", "--start",
                                     "--port", "5001", "--screenshot", "a b.png"])
         self.assertEqual(env["DISPLAY"], ":7")
+
+    def test_b7_keeps_inherited_pythonpath_behind(self):
+        """PYTHONPATH가 이미 있으면 묶음의 vendor/를 앞에 두고 있던 값을 뒤에 남긴다."""
+        _, env = self.launched("192.0.2.7", PYTHONPATH="/somewhere/else")
+        parts = env["PYTHONPATH"].split(":")
+        self.assertTrue(parts[0].endswith(os.path.basename(self.folder) + "/vendor"), env["PYTHONPATH"])
+        self.assertTrue(env["PYTHONPATH"].endswith("/somewhere/else"), env["PYTHONPATH"])
 
     def test_b7_options_only(self):
         """./iq-viewer -<옵션>… → 프리셋을 정하지 않고 그대로 넘긴다."""

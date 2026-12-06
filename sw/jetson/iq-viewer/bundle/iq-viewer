@@ -7,7 +7,9 @@
 #   ./iq-viewer --verify             묶음의 파일을 MANIFEST.sha256으로 검사한다
 #   ./iq-viewer --version            묶음을 만든 커밋과 든 것을 보인다
 #
-# 묶음 폴더 밖의 파일은 읽지도 쓰지도 않는다(Python 3, numpy, PyQt5는 젯슨에 있는 것을 쓴다).
+# 설치하는 것이 없다. 표시기, sdrp, pyqtgraph는 이 폴더의 것을 쓰고 Python 3, numpy, PyQt5는 젯슨에 있는 것을 쓴다.
+# PYTHONPATH가 이미 있으면 이 폴더의 vendor/를 그 앞에 둔다.
+# IQVIEWER_PYTHON을 정하면 python3 대신 그 프로그램으로 실행한다(시험용).
 here=$(cd "$(dirname "$0")" && pwd)
 
 usage() {

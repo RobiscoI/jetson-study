@@ -5,6 +5,7 @@
 #
 # ~/Desktop/iq-viewer.desktop 파일 하나를 만든다. 누르면 "./iq-viewer <주소> [옵션...]"이 실행된다.
 # 지울 때는 그 파일을 지운다. 묶음 폴더를 옮겼으면 다시 실행한다.
+# IQVIEWER_DESKTOP_DIR을 정하면 ~/Desktop 대신 그 폴더에 만든다(시험용).
 here=$(cd "$(dirname "$0")" && pwd)
 
 if [ $# -lt 1 ] || [ "${1#-}" != "$1" ]; then
