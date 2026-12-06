@@ -94,14 +94,14 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 
 ## 다른 PC에서 작업할 때
 
-위 "PC"와 "연결" 표는 작업 PC 한 대에서 확인한 값이다. 다른 PC에서 이어 갈 때 git으로 옮겨지지 않는 것과 그 PC에서 준비할 것을 적는다(2026-12-06 정리. 다른 PC에서는 아직 확인하지 않음).
+위 "작업용 PC(RMS_Digital)"와 "연결" 표는 작업용 PC 한 대에서 확인한 값이다. RTX 노트북에서 확인한 값은 위 "RTX 노트북" 표에 있다. 다른 PC에서 이어 갈 때 git으로 옮겨지지 않는 것과 그 PC에서 준비할 것을 적는다(2026-12-06 정리. 다른 PC에서는 아직 확인하지 않음).
 
 | 항목 | 내용 |
 | --- | --- |
 | 저장소 | `git clone` 뒤 `main`. 진행 중인 작업은 `docs/aidlc/intents/*/aidlc-state.md`의 "현재 상태"와 "이어서 할 일"부터 읽는다 |
 | 실행 결과 `output/` | git에 없다(`.gitignore`). 기록(`measurements.md`)에는 요약과 위치(`output/run-NNN`)만 있으므로, 원본이 필요하면 작업 PC의 `output/` 폴더를 따로 복사한다(2026-12-06 약 142 MB). 젯슨 측정에 쓴 임시 스크립트의 사본도 그 안에 있다 |
 | Claude Code | 프로젝트 설정(`.claude/`)은 저장소에 있다. MATLAB MCP 서버 등록과 Claude Code의 자동 기억은 PC마다 따로라 옮겨지지 않는다 |
-| MATLAB, Python | 위 "PC" 표와 같은 판(R2026b Update 1, Python 3.12와 numpy). 표시기의 UDP 시험 보드(`sw/jetson/iq-viewer/tests/udp_board.py`)도 numpy를 쓴다 |
+| MATLAB, Python | 위 "작업용 PC(RMS_Digital)" 표와 같은 판(R2026b Update 1, Python 3.12와 numpy). 표시기의 UDP 시험 보드(`sw/jetson/iq-viewer/tests/udp_board.py`)도 numpy를 쓴다 |
 | 젯슨 연결 | USB 네트워크 어댑터의 주소를 192.168.55.100/24로 고정하고, 그 PC의 SSH 키로 젯슨에 로그인되게 한다(계정·주소는 각자의 SSH 설정에). 젯슨에서 PC의 SG(TCP 5000)에 접속하려면 그 PC에도 방화벽 규칙이 필요하다(관리자 권한, 사용자가 추가) |
 | 젯슨 시각 | 젯슨은 PC(192.168.55.100)의 시간 서버에 맞춘다(위 "시각"). 다른 PC에서 시간 서버를 켜는 방법은 이 저장소에 기록이 없다(미정). 켜지 않으면 `/jetson-preflight`의 시각 확인을 통과하지 못할 수 있다 |
 | 젯슨의 파일 | 젯슨의 `~/jetson-study/`(옮긴 코드, 젯슨 쪽 `output/`, pyqtgraph)는 PC를 바꿔도 젯슨에 남는다. 코드를 고쳤으면 `/jetson-run`으로 다시 옮기고 해시로 확인한다 |
