@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import threading
+import time
 import unittest
 
 import numpy as np
@@ -16,19 +17,22 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PyQt5 import QtWidgets
-    import pyqtgraph  # noqa: F401
+    from PyQt5 import QtCore, QtGui, QtWidgets
+    import pyqtgraph
     HAVE_QT = True
 except ImportError:
     HAVE_QT = False
 
 from iqviewer import __main__ as cli  # noqa: E402
 from iqviewer import client as icd  # noqa: E402
+from iqviewer import dsp  # noqa: E402
 from iqviewer import view  # noqa: E402
 
 VECTOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared",
                           "test-vectors", "sg-signals")
 REJECT_FS = 2000000          # 가짜 보드가 거부하는 샘플률(viewer-core 통합 시험에서 거부된 조작을 흉내)
+JETSON_WORK_HEIGHT = 1054    # 젯슨 화면 1920x1080에서 아래 패널(26줄)을 뺀 사용 영역의 높이(관찰, run-030)
+FRAME_HEIGHT = 31            # 젯슨 화면(LXDE, openbox)의 창 테두리: 위 29(제목 줄) + 아래 2(관찰, run-030)
 
 
 def qpsk_vector():
@@ -36,6 +40,36 @@ def qpsk_vector():
     with open(os.path.join(VECTOR_DIR, "qpsk-sps4-r035.json"), encoding="utf-8") as f:
         meta = json.load(f)
     return np.fromfile(os.path.join(VECTOR_DIR, meta["iq_file"]), dtype="<i2").reshape(-1, 2)
+
+
+def noisy_qpsk(rng, n=1 << 16, amp=8000.0, noise=1500.0):
+    """QPSK(심볼당 8샘플, 무작위 심볼)에 가우스 잡음을 더한 int16 (n, 2). 새로 만들 때마다 히스토그램 개수가 바뀐다."""
+    symbols = rng.randint(0, 4, n // 8)
+    i = np.repeat(np.where(symbols & 1, amp, -amp), 8) + noise * rng.standard_normal(n)
+    q = np.repeat(np.where(symbols & 2, amp, -amp), 8) + noise * rng.standard_normal(n)
+    return np.stack((i, q), axis=1).round().astype(np.int16)
+
+
+def dots(win):
+    """성상도에 넣은 점 수(점마다 짧은 선 하나 = 자료 2개)."""
+    x = win.c_const.xData
+    return 0 if x is None else len(x) // 2
+
+
+def image_array(pixmap):
+    """QPixmap -> (높이, 폭, 4) uint8, 화소마다 B, G, R, A. Qt 5.9에는 sizeInBytes가 없어 byteCount를 쓴다."""
+    image = pixmap.toImage().convertToFormat(QtGui.QImage.Format_RGB32)
+    bits = image.constBits()
+    bits.setsize(image.byteCount())
+    rows = np.frombuffer(bits, dtype=np.uint8).reshape(image.height(), image.bytesPerLine())
+    return rows[:, :image.width() * 4].reshape(image.height(), image.width(), 4).copy()
+
+
+def settle(app, rounds=5):
+    """쌓인 사건(다시 그리기 포함)을 처리한다. 그리기 안에서 요청된 다시 그리기는 다음 차례에 처리되므로 여러 번 돈다."""
+    for _ in range(rounds):
+        app.processEvents()
+        time.sleep(0.01)
 
 
 class FakeClient(object):
@@ -279,7 +313,7 @@ class WindowSmokeTest(unittest.TestCase):
         for _ in range(3):
             win.refresh()
         self.assertEqual(win.m_labels[5].text(), "2,048점(받은 IQ)")
-        self.assertEqual(len(win.c_const.data), 2048)
+        self.assertEqual(dots(win), 2048)
         self.assertEqual(win.t_eye[0].textItem.toPlainText(), "심볼률 입력 필요")
         self.assertEqual(win.wf_image.image.shape, (256, 1024))
         self.assertEqual(win.last_results[view.WATERFALL]["rows"], 3)
@@ -296,10 +330,10 @@ class WindowSmokeTest(unittest.TestCase):
         win.on_signal_info()
         win.refresh()
         self.assertEqual(win.t_const.textItem.toPlainText(), "심볼률이 샘플률과 맞지 않음: sps = 3.33")
-        self.assertEqual(len(win.c_const.data), 0)
+        self.assertEqual(dots(win), 0)
         win.on_stop()
         win.refresh()                                         # 수신 중이 아니면 비운다
-        self.assertEqual(len(win.c_const.data), 0)
+        self.assertEqual(dots(win), 0)
         self.assertEqual(win.t_const.textItem.toPlainText(), "")
         self.assertIsNone(win.c_eye[0].xData)
 
@@ -340,6 +374,202 @@ class WindowSmokeTest(unittest.TestCase):
             if name == view.WATERFALL:
                 self.assertEqual(win.last_results[name]["rows"], 1)    # 다시 켜면 비우고 새로 쌓는다
 
+    # ---- 구현 질문 Q2 A ---------------------------------------------------------------
+
+    def test_constellation_dots_are_small_squares(self):
+        # 성상도 점은 PlotCurveItem 하나(점마다 아주 짧은 선, 굵기 3, 네모 끝, 색 (0, 255, 255, 160))로 그려 3x3화소
+        # 네모가 된다. 길이 0인 선이면 Qt가 칸을 가로지르는 띠로 그린다(run-030). 그린 그림의 화소로 본다.
+        win = self.make(["--graphs", "constellation"])
+        win.timer.stop()
+        self.assertIsInstance(win.c_const, pyqtgraph.PlotCurveItem)
+        values = np.arange(-0.8, 0.81, 0.4)
+        grid_i, grid_q = np.meshgrid(values, values)
+        points = (grid_i + 1j * grid_q).ravel()
+        win._draw_constellation(dict(status="ok", mode="raw", points=points, message=""))
+        self.assertEqual(dots(win), points.shape[0])
+        win.show()
+        settle(self.app)
+        plot = win.plots[view.CONSTELLATION]
+        box = plot.getViewBox()
+        pixels = image_array(plot.grab())
+        blue, green, red = (pixels[:, :, k].astype(int) for k in range(3))
+        cyan = (green > 100) & (blue > 100) & (red < 80)
+        near = np.zeros(cyan.shape, dtype=bool)
+        sizes = []
+        for p in points:
+            pos = plot.mapFromScene(box.mapViewToScene(QtCore.QPointF(p.real, p.imag)))
+            r, c = int(round(pos.y())), int(round(pos.x()))
+            near[r - 6:r + 7, c - 6:c + 7] = True
+            part = cyan[r - 6:r + 7, c - 6:c + 7]
+            rows, cols = np.nonzero(part.any(axis=1))[0], np.nonzero(part.any(axis=0))[0]
+            sizes.append((int(part.sum()), int(rows[-1] - rows[0] + 1) if rows.size else 0,
+                          int(cols[-1] - cols[0] + 1) if cols.size else 0))
+        self.assertEqual(set(sizes), {(9, 3, 3)})              # 점마다 3x3화소
+        self.assertEqual(int(cyan[~near].sum()), 0)            # 점 둘레 밖(띠)에는 없다
+        colors = {}
+        for key in zip(red[cyan].tolist(), green[cyan].tolist(), blue[cyan].tolist()):
+            colors[key] = colors.get(key, 0) + 1
+        self.assertEqual(max(colors, key=colors.get), (0, 160, 160))   # 검은 바탕에 alpha 160인 청록(이전과 같은 색)
+
+    def test_histogram_paints_once_per_refresh(self):
+        # 히스토그램 세로축(개수)의 자동 범위를 setData 직후에 풀어, 개수가 갱신마다 바뀌어도(잡음 섞인 QPSK) 칸을
+        # 갱신마다 한 번만 그린다. 고치기 전에는 그리기 안에서 범위가 바뀌어 한 번 더 그렸다(run-027).
+        class PaintCounter(QtCore.QObject):
+            count = 0
+
+            def eventFilter(self, _obj, event):   # noqa: N802  (Qt의 이름)
+                if event.type() == QtCore.QEvent.Paint:
+                    self.count += 1
+                return False
+
+        win = self.make(["--graphs", "histogram"])
+        win.timer.stop()
+        win.on_start()
+        rng = np.random.RandomState(7)
+        self.made[0].iq = noisy_qpsk(rng)
+        win.refresh()
+        hist = win.last_results[view.HISTOGRAM]
+        box = win.plots[view.HISTOGRAM].getViewBox()
+        self.assertGreaterEqual(box.viewRange()[1][1], max(hist.i.max(), hist.q.max()))   # 그리기 전에 범위가 맞다
+        win.show()
+        settle(self.app)
+        counter = PaintCounter()
+        win.plots[view.HISTOGRAM].viewport().installEventFilter(counter)
+        paints = []
+        for _ in range(4):
+            self.made[0].iq = noisy_qpsk(rng)
+            counter.count = 0
+            win.refresh()
+            settle(self.app)
+            paints.append(counter.count)
+        self.assertEqual(paints, [1, 1, 1, 1])
+
+    def test_histogram_title_once_per_second(self):
+        # 히스토그램 제목(σ, 양 끝 칸 비율)은 1초에 한 번만 바꾼다. 곡선은 갱신마다 바꾼다.
+        win = self.make(["--graphs", "histogram"])
+        win.timer.stop()
+        rng = np.random.RandomState(3)
+        first = {view.HISTOGRAM: dsp.histogram_iq(noisy_qpsk(rng), 32767.0, view.HIST_BINS)}
+        second = {view.HISTOGRAM: dsp.histogram_iq(noisy_qpsk(rng, noise=3000.0), 32767.0, view.HIST_BINS)}
+        title = win.plots[view.HISTOGRAM].getPlotItem().titleLabel
+        win.draw(first, now=100.0)
+        text = title.text
+        self.assertIn("I σ {:.1f}".format(first[view.HISTOGRAM].std[0]), text)
+        win.draw(second, now=100.9)
+        self.assertEqual(title.text, text)                     # 1초가 안 됨: 제목 그대로
+        np.testing.assert_array_equal(win.c_hist_i.yData, second[view.HISTOGRAM].i)   # 곡선은 바뀜
+        win.draw(second, now=101.0)
+        self.assertNotEqual(title.text, text)
+        self.assertIn("I σ {:.1f}".format(second[view.HISTOGRAM].std[0]), title.text)
+
+    def test_rf_axis_ticks_each_rate(self):
+        # 결함 7: 0.25·0.5·1·2 MS/s 모두 눈금 글자는 RF 주파수(MHz)이고 소수 자리는 눈금 간격을 나타내는 가장 짧은
+        # 자릿수이며, 축 이름에 배율("(x1e+06)")이 붙지 않는다. 그릴 때와 같은 인자로 tickStrings를 부른다.
+        win = self.make(["--fc", "915000000"])
+        for name in (view.SPECTRUM, view.WATERFALL):
+            axis = win.plots[name].getAxis("bottom")
+            for fs in view.RATE_PRESETS:
+                win.settings.fs_hz = fs
+                win._apply_scale()
+                low, high = win.plots[name].getViewBox().viewRange()[0]
+                self.assertEqual((round(low), round(high)), (-fs // 2, fs // 2))
+                self.assertNotIn("x1e", axis.labelString())
+                for spacing, values in axis.tickValues(low, high, 600):
+                    strings = axis.tickStrings(values, axis.autoSIPrefixScale * axis.scale, spacing)
+                    decimals = 0
+                    while abs(spacing / 1e6 * 10 ** decimals - round(spacing / 1e6 * 10 ** decimals)) > 1e-6:
+                        decimals += 1
+                    self.assertLessEqual(decimals, 3, (name, fs, spacing))
+                    expected = ["{:.{}f}".format((915000000 + v) / 1e6, decimals) for v in values]
+                    self.assertEqual(strings, expected, (name, fs, spacing))
+
+    def test_window_fits_jetson_screen(self):
+        # 결함 8: 그래프 6개를 모두 켜도 창의 최소 높이가 젯슨 화면의 사용 영역(높이 1054)에서 창 테두리(31)를 뺀
+        # 1023 이하다(고치기 전 1489). 처음 창 크기는 이 화면의 사용 영역에 맞춘다(offscreen의 화면은 젯슨과 다르다).
+        win = self.make(["--graphs", ",".join(view.GRAPH_ORDER)])
+        self.assertLessEqual(win.minimumSizeHint().height(), JETSON_WORK_HEIGHT - FRAME_HEIGHT)
+        win.show()
+        settle(self.app)
+        self.assertLessEqual(win.minimumSize().height(), JETSON_WORK_HEIGHT - FRAME_HEIGHT)
+        area = QtWidgets.QApplication.desktop().availableGeometry(win)
+        self.assertLessEqual(win.height() + FRAME_HEIGHT, area.height())
+
+    def test_status_label_not_clipped(self):
+        # "발견한 것" 5: 설정 거부의 이유와 거부된 설정이 붙어 상태 칸이 세 줄로 접혀도 칸 높이가 글 높이 이상이다.
+        win = self.make([])
+        win.timer.stop()
+        win.f_fs.setEditText("2 MS/s")                        # 가짜 보드가 거부한다
+        win.on_start()
+        win.refresh()
+        win.show()
+        settle(self.app)
+        label = win.m_labels[0]
+        self.assertIn("거부된 설정: ", label.text())
+        need = label.heightForWidth(label.width())
+        self.assertGreaterEqual(need, 3 * label.fontMetrics().lineSpacing())   # 시험 조건: 이 폭에서 세 줄 이상
+        self.assertGreaterEqual(label.height(), need)
+
+
+
+@unittest.skipUnless(HAVE_QT, "PyQt5 또는 pyqtgraph가 없음(PC). 젯슨에서 실행한다")
+class UdpWindowTest(unittest.TestCase):
+    """"전송" 칸(작업 261205 viewer-udp W1–W3, FR-12, FR-19)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from iqviewer import window
+        cls.window = window
+        cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["test"])
+
+    def make(self, argv):
+        self.made = []
+        self.extra = []
+
+        def factory(host, port, config, on_state=None, **kwargs):
+            self.extra.append(kwargs)
+            client = FakeClient(host, port, config, on_state)
+            self.made.append(client)
+            return client
+
+        win = self.window.MainWindow(cli.parse_args(argv + ["--quiet"]), factory)
+        self.addCleanup(win.close)
+        return win
+
+    def test_w1_default_tcp(self):
+        win = self.make([])
+        self.assertEqual((win.f_transport.currentText(), win.transport(), win.f_pkt.value()), ("TCP", "tcp", 4096))
+        win.on_start()
+        self.assertEqual(self.extra, [{}])                    # TCP면 지금의 인수 그대로 만든다
+        self.assertFalse(win.f_transport.isEnabled())         # 동작 중에는 잠근다
+        win.on_stop()
+
+    def test_w2_block_follows_transport_and_channels(self):
+        win = self.make([])
+        win.f_transport.setCurrentIndex(1)
+        self.assertEqual((win.f_transport.currentText(), win.f_pkt.value()), ("UDP (실험)", 360))
+        win.f_ch.setCurrentIndex(2)                           # RX1+RX2: 한도 180으로 줄인다
+        self.assertEqual(win.f_pkt.value(), 180)
+        win.f_ch.setCurrentIndex(1)                           # RX2 하나: 한도 360, 줄이기만 한다
+        self.assertEqual(win.f_pkt.value(), 180)
+        win.f_transport.setCurrentIndex(0)
+        self.assertEqual(win.f_pkt.value(), 4096)             # 실행 옵션의 값으로
+        win = self.make(["--transport", "udp", "--ch-mask", "3"])
+        self.assertEqual((win.transport(), win.f_pkt.value()), ("udp", 180))
+        win.f_transport.setCurrentIndex(0)
+        self.assertEqual(win.f_pkt.value(), 4096)             # --pkt-samples를 주지 않았으면 4096
+
+    def test_w3_udp_limit_and_start(self):
+        win = self.make(["--transport", "udp"])
+        win.f_pkt.setValue(361)
+        win.on_start()
+        self.assertEqual(self.made, [])
+        self.assertEqual(win.input_error.text(), "블록: UDP에서는 1채널 360, 2채널 180 이하여야 합니다")
+        win.f_pkt.setValue(360)
+        win.on_start()
+        self.assertEqual(self.extra, [{"transport": "udp"}])
+        self.assertEqual(self.made[0].config["pkt_samples"], 360)
+        self.assertEqual(win.input_error.text(), "")
+        win.on_stop()
 
 if __name__ == "__main__":
     unittest.main()

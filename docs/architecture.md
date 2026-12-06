@@ -2,7 +2,7 @@
 
 이 저장소에서 만드는 프로그램의 구성과 데이터 흐름을 적습니다.
 
-- 상태: 첫 작업 단위(CW 톤, 스펙트럼 창)를 구현했습니다(2026-12-04). PC 안과 젯슨 안에서 시험했고, PC ↔ 젯슨 구간은 아직 시험하지 않았습니다. SG 화면, 원격 명령, 스펙트럼 외의 그래프는 아직 없습니다.
+- 상태(2026-12-05): 작업 단위 여섯 개를 구현했습니다. B1 `stream-skeleton`(가상 보드, CW 톤, 스펙트럼 창), B2 `sg-signals`(신호 생성)와 `sg-app`(SG 화면), B3 `viewer-core`와 `viewer-mod`(젯슨 표시기), B4 `sg-scpi`(SG 원격 명령). 시험한 범위는 단위마다 다릅니다(PC 안, 젯슨 안, PC ↔ 젯슨 USB 구간. 원격 명령은 PC 안에서만). 전체 빌드·시험(3.5)과 운영 단계(4)는 아직입니다. 결과는 단위마다 `aidlc/intents/261203-matlab-sg-jetson/construction/<단위>/measurements.md`에 있습니다.
 - 근거: [`aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md`](aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md)
 - 데이터 형식: [`interface.md`](interface.md)
 

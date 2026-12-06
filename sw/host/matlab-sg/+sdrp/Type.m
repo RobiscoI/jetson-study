@@ -17,4 +17,14 @@ classdef Type
         DataHeadSize = 16
         FormatCi16 = uint16(1)       % int16 I, int16 Q
     end
+
+    properties (Constant)
+        % 팀 ICD 확장 제안(실험 기능)의 값. ICD v1.0에는 없다.
+        % 기준: docs/proposals/sdr-icd-udp-draft.md 6절, 8.2절
+        Transport = uint8(19)        % 0x13, PC -> 보드. DATA를 보낼 경로(TCP, UDP) 선택
+        TransportSize = 8
+        TransportTcp = uint8(0)      % data_transport 값
+        TransportUdp = uint8(1)
+        UdpMaxDatagram = 1472        % 바이트. IPv4에서 이더넷 MTU 1500 - IP 헤더 20 - UDP 헤더 8
+    end
 end

@@ -3,6 +3,7 @@
 수신 설정(중심 주파수, 샘플률 등)은 표시기가 정해 CONFIG로 보낸다. 창에서는 옵션 값이 수신 설정
 칸의 처음 값이 되고, --start를 주면 창이 뜨자마자 시작한다(주지 않으면 [시작]을 기다린다).
 --no-gui를 주면 창 없이 바로 받기 시작하고 통계를 1초마다 출력한다.
+--transport udp(실험 기능, 팀 ICD 확장 제안)를 주면 DATA를 UDP로 받는다. 명령은 늘 TCP다.
 """
 import argparse
 import json
@@ -18,6 +19,8 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m iqviewer", description="SDR ICD v1.0 IQ 표시기")
     p.add_argument("--host", default="192.168.55.100", help="보드(가상 보드)의 주소")
     p.add_argument("--port", type=int, default=5000)
+    p.add_argument("--transport", choices=icd.TRANSPORTS, default="tcp",
+                   help="DATA를 받는 방법. udp는 실험 기능(팀에 제안한 ICD 확장). 명령과 ACK는 늘 TCP")
     p.add_argument("--fc", type=int, default=915000000, help="중심 주파수(Hz)")
     p.add_argument("--fs", type=int, default=1000000, help="샘플률(Hz)")
     p.add_argument("--bw", type=int, default=1000000, help="RF 대역폭(Hz)")
@@ -25,7 +28,8 @@ def parse_args(argv=None):
     p.add_argument("--show-ch", type=int, default=None, choices=(1, 2), help="그릴 채널(1=RX1, 2=RX2). 기본은 받는 첫 채널")
     p.add_argument("--gain-mode", type=int, default=0, choices=(0, 1, 2))
     p.add_argument("--gain-db", type=int, default=0)
-    p.add_argument("--pkt-samples", type=int, default=4096, help="DATA 하나의 채널당 샘플 수")
+    p.add_argument("--pkt-samples", type=int, default=None,
+                   help="DATA 하나의 채널당 샘플 수. 기본: TCP 4096, UDP 한도(1채널 360, 2채널 180)")
     p.add_argument("--full-scale", type=float, default=32767.0, help="0 dBFS로 볼 int16 값")
     p.add_argument("--nfft", "--fft", dest="nfft", type=int, default=4096,
                    help="FFT 크기(2의 거듭제곱). 창의 목록은 1024, 2048, 4096")
@@ -45,6 +49,9 @@ def parse_args(argv=None):
     p.add_argument("--duration", type=float, default=0.0, help="이 시간(초) 뒤에 끝낸다. 0이면 끌 때까지")
     p.add_argument("--screenshot", default="", help="창을 닫을 때 화면을 이 파일(PNG)로 저장한다")
     args = p.parse_args(argv)
+    args.pkt_samples_given = args.pkt_samples is not None
+    if args.pkt_samples is None:
+        args.pkt_samples = 4096 if args.transport == "tcp" else icd.udp_pkt_limit(args.ch_mask)
     if args.pkt_samples < 1:
         p.error("--pkt-samples는 1 이상이어야 합니다")
     if args.full_scale <= 0:
@@ -79,6 +86,8 @@ def parse_args(argv=None):
     problem = icd.check_config(config_of(args))
     if problem:
         p.error(problem)
+    if icd.check_transport(config_of(args), args.transport):
+        p.error("--pkt-samples: {}: {}".format(icd.UDP_LIMIT_TEXT, args.pkt_samples))
     channels = [i + 1 for i in range(2) if args.ch_mask & (1 << i)]
     if args.show_ch is None:
         args.show_ch = channels[0]
@@ -95,7 +104,7 @@ def config_of(args):
 
 
 def make_client(args):
-    return icd.IcdClient(args.host, args.port, config_of(args))
+    return icd.IcdClient(args.host, args.port, config_of(args), transport=args.transport)
 
 
 def run_headless(args, client):

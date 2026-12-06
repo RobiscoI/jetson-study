@@ -1,10 +1,11 @@
 {
-  "about": "SDR ICD v1.0 패킷 시험 벡터. 값은 ICD의 필드 정의 표(오프셋, 크기, 리틀 엔디언)에서 손으로 계산했다. MATLAB(+sdrp)과 Python(sdrp.py)의 단위 시험이 함께 읽는다.",
+  "about": "SDR ICD v1.0 패킷 시험 벡터. 값은 ICD의 필드 정의 표(오프셋, 크기, 리틀 엔디언)에서 손으로 계산했다. MATLAB(+sdrp)과 Python(sdrp.py)의 단위 시험이 함께 읽는다. TRANSPORT(0x13) 항목(headers의 type 19, acks의 cmd_type 19, transports, transport_messages)은 ICD v1.0이 아니라 팀 ICD 확장 제안(실험 기능, docs/proposals/sdr-icd-udp-draft.md 6절과 8.1절)에서 같은 방법으로 계산했고, Python은 sdrp_udp.py로 시험한다. transports의 status는 값 검사(제안 8.1의 값 오류)의 기대 결과다.",
   "magic": 1347568723,
   "headers": [
     {"type": 16, "seq": 0, "payload_len": 24, "hex": "53445250011000000000000018000000"},
     {"type": 17, "seq": 1, "payload_len": 4, "hex": "53445250011100000100000004000000"},
     {"type": 18, "seq": 2, "payload_len": 0, "hex": "53445250011200000200000000000000"},
+    {"type": 19, "seq": 0, "payload_len": 8, "hex": "53445250011300000000000008000000"},
     {"type": 32, "seq": 7, "payload_len": 8, "hex": "53445250012000000700000008000000"},
     {"type": 48, "seq": 4294967295, "payload_len": 16400, "hex": "5344525001300000ffffffff10400000"}
   ],
@@ -28,12 +29,60 @@
     {"cmd_type": 16, "status": -22, "hex": "10000000eaffffff"},
     {"cmd_type": 18, "status": 0, "hex": "1200000000000000"},
     {"cmd_type": 17, "status": -5, "hex": "11000000fbffffff"},
-    {"cmd_type": 127, "status": -38, "hex": "7f000000daffffff"}
+    {"cmd_type": 127, "status": -38, "hex": "7f000000daffffff"},
+    {"cmd_type": 19, "status": 0, "hex": "1300000000000000"},
+    {"cmd_type": 19, "status": -5, "hex": "13000000fbffffff"},
+    {"cmd_type": 19, "status": -22, "hex": "13000000eaffffff"},
+    {"cmd_type": 19, "status": -38, "hex": "13000000daffffff"}
   ],
   "data": [
     {"first_sample": 0, "num_ch": 1, "n_samples": 2, "iq": [1000, 0, 0, -1000],
      "hex": "00000000000000000100010002000000e8030000000018fc"},
     {"first_sample": 4294967301, "num_ch": 2, "n_samples": 3, "iq": [1, -1, 2, -2, 3, -3, 4, -4, 32767, -32768, 0, 5],
      "hex": "050000000100000002000100030000000100ffff0200feff0300fdff0400fcffff7f008000000500"}
+  ],
+  "transports": [
+    {"why": "UDP, 포트 50000 (제안 6절의 예)", "data_transport": 1, "reserved0": 0, "udp_port": 50000, "reserved1": 0, "status": 0,
+     "hex": "010050c300000000"},
+    {"why": "UDP, 가장 작은 포트", "data_transport": 1, "reserved0": 0, "udp_port": 1, "reserved1": 0, "status": 0,
+     "hex": "0100010000000000"},
+    {"why": "UDP, 가장 큰 포트", "data_transport": 1, "reserved0": 0, "udp_port": 65535, "reserved1": 0, "status": 0,
+     "hex": "0100ffff00000000"},
+    {"why": "TCP", "data_transport": 0, "reserved0": 0, "udp_port": 0, "reserved1": 0, "status": 0,
+     "hex": "0000000000000000"},
+    {"why": "data_transport 2", "data_transport": 2, "reserved0": 0, "udp_port": 0, "reserved1": 0, "status": -22,
+     "hex": "0200000000000000"},
+    {"why": "data_transport 255, 포트 있음", "data_transport": 255, "reserved0": 0, "udp_port": 50000, "reserved1": 0, "status": -22,
+     "hex": "ff0050c300000000"},
+    {"why": "reserved0 1", "data_transport": 1, "reserved0": 1, "udp_port": 50000, "reserved1": 0, "status": -22,
+     "hex": "010150c300000000"},
+    {"why": "reserved1 1", "data_transport": 1, "reserved0": 0, "udp_port": 50000, "reserved1": 1, "status": -22,
+     "hex": "010050c301000000"},
+    {"why": "reserved1의 맨 위 비트 (부호 없는 32비트로 읽는지)", "data_transport": 1, "reserved0": 0, "udp_port": 50000, "reserved1": 2147483648, "status": -22,
+     "hex": "010050c300000080"},
+    {"why": "UDP인데 포트 0", "data_transport": 1, "reserved0": 0, "udp_port": 0, "reserved1": 0, "status": -22,
+     "hex": "0100000000000000"},
+    {"why": "TCP인데 포트 있음", "data_transport": 0, "reserved0": 0, "udp_port": 50000, "reserved1": 0, "status": -22,
+     "hex": "000050c300000000"},
+    {"why": "UDP, 포트 256 (포트의 위 바이트만 0이 아님)", "data_transport": 1, "reserved0": 0, "udp_port": 256, "reserved1": 0, "status": 0,
+     "hex": "0100000100000000"},
+    {"why": "TCP인데 포트 256 (포트의 위 바이트만 0이 아님)", "data_transport": 0, "reserved0": 0, "udp_port": 256, "reserved1": 0, "status": -22,
+     "hex": "0000000100000000"},
+    {"why": "reserved1 65536 (셋째 바이트만 0이 아님)", "data_transport": 1, "reserved0": 0, "udp_port": 50000, "reserved1": 65536, "status": -22,
+     "hex": "010050c300000100"},
+    {"why": "reserved1 16776960 (가운데 두 바이트)", "data_transport": 1, "reserved0": 0, "udp_port": 50000, "reserved1": 16776960, "status": -22,
+     "hex": "010050c300ffff00"},
+    {"why": "TCP, reserved0 1 (예약 칸은 TCP일 때도 검사)", "data_transport": 0, "reserved0": 1, "udp_port": 0, "reserved1": 0, "status": -22,
+     "hex": "0001000000000000"},
+    {"why": "TCP, reserved1 1 (예약 칸은 TCP일 때도 검사)", "data_transport": 0, "reserved0": 0, "udp_port": 0, "reserved1": 1, "status": -22,
+     "hex": "0000000001000000"},
+    {"why": "reserved0 255", "data_transport": 1, "reserved0": 255, "udp_port": 50000, "reserved1": 0, "status": -22,
+     "hex": "01ff50c300000000"}
+  ],
+  "transport_messages": [
+    {"why": "제안 6절의 예: 연결 직후 첫 명령(seq 0), UDP, 받을 포트 50000", "seq": 0, "data_transport": 1, "udp_port": 50000,
+     "hex": "53445250011300000000000008000000010050c300000000"},
+    {"why": "seq 3, TCP로 되돌림", "seq": 3, "data_transport": 0, "udp_port": 0,
+     "hex": "534452500113000003000000080000000000000000000000"}
   ]
 }

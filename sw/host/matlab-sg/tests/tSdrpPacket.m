@@ -86,6 +86,75 @@ classdef tSdrpPacket < matlab.unittest.TestCase
                 [0 -5 -22 -38]);
         end
 
+        function transportConstants(tc)
+            % 팀 ICD 확장 제안(실험 기능)의 값. docs/proposals/sdr-icd-udp-draft.md 6절, 8.2절
+            tc.verifyEqual(double([sdrp.Type.Transport, sdrp.Type.TransportTcp, sdrp.Type.TransportUdp]), [19 0 1]);
+            tc.verifyEqual([sdrp.Type.TransportSize, sdrp.Type.UdpMaxDatagram], [8 1472]);
+        end
+
+        function transports(tc)
+            % 맞는 것과 틀린 것을 모두 읽고, 값 검사의 결과가 벡터의 status와 같다.
+            tc.assertNotEmpty(tc.Vec.transports);
+            seen = [];
+            for v = tc.Vec.transports.'
+                bytes = tSdrpPacket.unhex(v.hex);
+                t = sdrp.unpackTransport(bytes);
+                tc.verifyEqual([t.dataTransport, t.reserved0, t.udpPort, t.reserved1], ...
+                    [v.data_transport, v.reserved0, v.udp_port, v.reserved1], v.why);
+                [status, reason] = sdrp.checkTransport(t);
+                tc.verifyClass(status, 'int32', v.why);
+                tc.verifyEqual(double(status), v.status, v.why);
+                seen(end+1) = v.status; %#ok<AGROW>
+                if v.status == 0
+                    tc.verifyEqual(reason, "", v.why);
+                    tc.verifyEqual(sdrp.packTransport(v.data_transport, v.udp_port), bytes, v.why);
+                else
+                    tc.verifyGreaterThan(strlength(reason), 0, v.why);
+                end
+            end
+            tc.verifyEqual(unique(seen), [-22 0]);
+        end
+
+        function transportMessages(tc)
+            % 헤더와 Payload를 이은 메시지가 제안 6절의 예와 같다(FR-24).
+            tc.assertNotEmpty(tc.Vec.transport_messages);
+            for v = tc.Vec.transport_messages.'
+                got = [sdrp.packHeader(sdrp.Type.Transport, v.seq, sdrp.Type.TransportSize), ...
+                    sdrp.packTransport(v.data_transport, v.udp_port)];
+                tc.verifyEqual(got, tSdrpPacket.unhex(v.hex), v.why);
+            end
+            % 제안 6절의 예를 벡터 파일을 거치지 않고 한 번 더 적어 확인한다.
+            want = uint8([83 68 82 80, 1, 19, 0 0, 0 0 0 0, 8 0 0 0, 1, 0, 80 195, 0 0 0 0]);
+            tc.verifyEqual([sdrp.packHeader(sdrp.Type.Transport, 0, 8), ...
+                sdrp.packTransport(sdrp.Type.TransportUdp, 50000)], want);
+        end
+
+        function transportErrors(tc)
+            tc.verifyError(@() sdrp.unpackTransport(zeros(1, 0, 'uint8')), 'sdrp:badLength');
+            tc.verifyError(@() sdrp.unpackTransport(zeros(1, 7, 'uint8')), 'sdrp:badLength');
+            tc.verifyError(@() sdrp.unpackTransport(zeros(1, 9, 'uint8')), 'sdrp:badLength');
+            tc.verifyError(@() sdrp.unpackTransport(zeros(1, 8)), 'sdrp:badLength');
+            tc.verifyError(@() sdrp.packTransport(256, 0), 'MATLAB:validators:mustBeInRange');
+            tc.verifyError(@() sdrp.packTransport(-1, 0), 'MATLAB:validators:mustBeInRange');
+            tc.verifyError(@() sdrp.packTransport(1, 65536), 'MATLAB:validators:mustBeInRange');
+            tc.verifyError(@() sdrp.packTransport(1, -1), 'MATLAB:validators:mustBeInRange');
+            tc.verifyError(@() sdrp.packTransport(0.5, 0), 'MATLAB:validators:mustBeInteger');
+        end
+
+        function udpLimits(tc)
+            % DATA 메시지 = 32 + pkt_samples * 채널 수 * 4바이트가 1,472바이트를 넘지 않는 상한(제안 8.2)
+            tc.verifyEqual([sdrp.udpMaxPktSamples(1), sdrp.udpMaxPktSamples(2)], [360 180]);
+            for numCh = [1 2]
+                top = sdrp.udpMaxPktSamples(numCh);
+                iq = zeros(top, 2 * numCh, 'int16');
+                tc.verifyNumElements(sdrp.packDataStream(0, 0, numCh, top, iq), sdrp.Type.UdpMaxDatagram);
+                over = zeros(top + 1, 2 * numCh, 'int16');
+                tc.verifyGreaterThan(numel(sdrp.packDataStream(0, 0, numCh, top + 1, over)), sdrp.Type.UdpMaxDatagram);
+            end
+            tc.verifyError(@() sdrp.udpMaxPktSamples(3), 'MATLAB:validators:mustBeMember');
+            tc.verifyError(@() sdrp.udpMaxPktSamples(0), 'MATLAB:validators:mustBeMember');
+        end
+
         function data(tc)
             tc.assertNotEmpty(tc.Vec.data);
             for v = tc.Vec.data.'

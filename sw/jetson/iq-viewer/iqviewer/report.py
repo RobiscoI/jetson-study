@@ -2,6 +2,13 @@
 from . import dsp
 from . import view
 
+# 요약에 늘 넣는 UDP 모드의 키와 값이 없을 때의 값(작업 261205 FR-22). TCP 모드와 시작하지 않은 실행에도 넣는다.
+UDP_SUMMARY_DEFAULTS = (("transport", "-"), ("transport_note", ""), ("udp_port", 0), ("udp_rcvbuf_req", 0),
+                        ("udp_rcvbuf", 0), ("udp_lost", 0), ("udp_late", 0), ("udp_skipped", 0),
+                        ("udp_after_stop", 0), ("udp_last_error", ""))
+LATENESS_SUMMARY_DEFAULTS = (("late_count", 0), ("late_median_ms", None), ("late_p95_ms", None),
+                             ("late_max_ms", None), ("late_below", 0), ("late_above", 0))
+
 
 def status_line(stats, rate, byte_rate=None):
     text = "{} | {:,.0f} 샘플/s".format(stats["state"], rate)
@@ -10,11 +17,35 @@ def status_line(stats, rate, byte_rate=None):
     text += " | 손실 {} | 순서 오류 {} | 미확인 구간 {} | 형식 오류 {} | 접속 {}회".format(
         stats["lost_samples"], stats["order_errors"], stats.get("unverified_gaps", 0),
         stats["format_errors"], stats["connects"])
+    text += transport_status(stats)
+    if stats.get("late_max_1s_ms") is not None:
+        text += " | 늦음 최대 {:.1f} ms".format(stats["late_max_1s_ms"])
     if stats.get("idle_s", 0.0) >= view.IDLE_NOTICE_S:
         text += " | 응답 없음 {:.0f}초".format(stats["idle_s"])
     if stats["detail"]:
         text += " | " + stats["detail"]
     return text
+
+
+def transport_status(stats):
+    """상태 줄의 전송 칸. UDP를 고른 실행에서만 붙인다(TCP를 고르면 이전과 같은 글자)."""
+    if stats.get("transport_req") != "UDP":
+        return ""
+    if stats.get("transport") == "UDP":
+        return " | 전송 UDP:{} | 잃은 데이터그램 {} | 늦게 옴·중복 {} | SG 건너뜀 {}".format(
+            stats["udp_port"], stats["udp_lost"], stats["udp_late"], stats["udp_skipped"])
+    note = stats.get("transport_note", "")
+    return " | 전송 {}{}".format(stats.get("transport", "-"), " ({})".format(note) if note else "")
+
+
+def _udp_summary(stats, client, transport_req):
+    out = {"transport_req": stats.get("transport_req", transport_req)}
+    for key, default in UDP_SUMMARY_DEFAULTS:
+        out[key] = stats.get(key, default)
+    late = client.lateness_summary() if hasattr(client, "lateness_summary") else {}
+    for key, default in LATENESS_SUMMARY_DEFAULTS:
+        out[key] = late.get(key, default)
+    return out
 
 
 def summarize(args, client, elapsed, extra=None):
@@ -28,6 +59,7 @@ def summarize(args, client, elapsed, extra=None):
                    "fc_hz": args.fc, "fs_hz": args.fs, "ch_mask": args.ch_mask, "pkt_samples": args.pkt_samples,
                    "samples_per_ch": 0, "bytes": 0, "data_msgs": 0, "lost_samples": 0, "order_errors": 0,
                    "unverified_gaps": 0, "format_errors": 0, "link_errors": 0, "connects": 0, "tones": []}
+        summary.update(_udp_summary({}, None, getattr(args, "transport", "tcp").upper()))
         summary.update(process_usage())
         summary.update(extra or {})
         return summary
@@ -45,6 +77,7 @@ def summarize(args, client, elapsed, extra=None):
         "format_errors": stats["format_errors"], "link_errors": stats["link_errors"],
         "connects": stats["connects"], "tones": [],
     }
+    summary.update(_udp_summary(stats, client, "TCP"))
     for index, channel in enumerate(client.channels):
         tone = dsp.find_tone(client.latest(nfft * navg, index), config["fs_hz"], args.full_scale, nfft, navg)
         if tone is not None:
@@ -73,6 +106,10 @@ def finish(summary, client):
         summary["stopped_cleanly"] = True
         return summary
     stopped = client.stop()
-    summary["final_state"] = client.stats()["state"]
+    stats = client.stats()
+    summary["final_state"] = stats["state"]
     summary["stopped_cleanly"] = bool(stopped)
+    if "udp_after_stop" in summary:
+        # 다른 값은 정지 전의 것이지만, 이 셈은 STOP을 보낸 뒤에야 늘어나므로 정지한 뒤의 값을 넣는다.
+        summary["udp_after_stop"] = stats.get("udp_after_stop", summary["udp_after_stop"])
     return summary

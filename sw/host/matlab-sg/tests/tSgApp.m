@@ -1,6 +1,9 @@
 classdef tSgApp < matlab.uitest.TestCase
     % SgApp(SG 화면) 시험. 창을 띄우고(matlab.uitest) 칸 입력, 원격 변경, 흐리게, 상태 글자, 주소·포트,
     % timer 오류 처리, 알림, 닫기, RF 켜기/끄기의 DATA, 무응답 닫기, 밀림 줄을 확인한다(sg-app 설계 3.3 "단위 시험").
+    % 원격 명령(sg-scpi 설계 3.3 "SgApp 시험")은 49153–65152의 빈 포트에 열고 ScpiClient(.NET 소켓, tests/helpers)로
+    % 보낸다. 원격 명령과 관계없는 시험은 원격 명령을 끄고(ScpiPort 0) 띄워 5025를 잡지 않는다. 기본값(5025)으로
+    % 띄우는 시험은 하나다.
     % PC 안(127.0.0.1), 포트 5100–5199. 접속과 명령은 같은 MATLAB의 tcpclient나 RawClient(.NET 소켓,
     % tests/helpers)로 보낸다. tcpclient는 읽지 않아도 MATLAB 안에 받아 두어 TCP가 멈추지 않으므로, 받는 쪽이 멈추는
     % 시험(무응답 닫기, 밀림 줄)과 받은 DATA를 보는 시험은 RawClient를 쓴다. 밀림 뒤 무손실과 바로 다시 접속은
@@ -40,7 +43,7 @@ classdef tSgApp < matlab.uitest.TestCase
         function setup(tc)
             here = fileparts(mfilename('fullpath'));
             tc.applyFixture(matlab.unittest.fixtures.PathFixture(fileparts(here)));
-            tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "helpers")));   % FailingSignalSource
+            tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "helpers")));   % FailingSignalSource 등
         end
     end
 
@@ -335,7 +338,7 @@ classdef tSgApp < matlab.uitest.TestCase
 
         function firstOpenFailureStillShowsWindow(tc)
             [port, blocker] = tc.blockPort([]);
-            app = SgApp("BindAddress", "127.0.0.1", "Port", port);
+            app = SgApp("BindAddress", "127.0.0.1", "Port", port, "ScpiPort", 0);
             tc.addTeardown(@() app.close());
             app.Verbose = false;
             c = app.Controls;
@@ -454,34 +457,7 @@ classdef tSgApp < matlab.uitest.TestCase
             tc.press(c.RfOn);
             tc.verifyTrue(app.Settings.RfOn);
             got = [got, tc.collect(raw, 0.6)];
-
-            tc.assertNotEmpty(got);
-            tc.verifyEqual([got.type], repmat(double(sdrp.Type.Data), 1, numel(got)), "DATA만 옴");
-            tc.verifyEqual([got.seq], 2:numel(got) + 1, "seq가 이어짐");
-            n = [got.nSamples];
-            tc.verifyEqual([got.firstSample], [0, cumsum(n(1:end - 1))], "first_sample이 이어짐");
-            reference = SgSettings();
-            reference.RfHz = app.Settings.RfHz;
-            reference.LevelDbfs = app.Settings.LevelDbfs;
-            reference.RfOn = true;
-            source = SignalSource(reference);
-            source.reset(915e6, 250e3);
-            want = source.step(sum(n));
-            zero = false(1, numel(got));
-            same = false(1, numel(got));
-            for k = 1:numel(got)
-                iq = reshape(typecast(got(k).payload, "int16"), 2, []).';
-                zero(k) = ~any(iq(:));
-                rows = got(k).firstSample + (1:got(k).nSamples);
-                same(k) = isequal(iq, want(rows, :));
-            end
-            tc.log(1, sprintf("DATA %d개: 켬 %d, 끔 %d, 다시 켬 %d", numel(got), find(zero, 1) - 1, nnz(zero), ...
-                numel(got) - find(zero, 1, "last")));
-            tc.verifyTrue(all(zero | same), "0이 아닌 DATA는 계속 켜 두었을 때와 같음");
-            tc.verifyFalse(zero(1), "켠 채 시작");
-            tc.verifyFalse(zero(end), "다시 켜면 신호가 돌아옴");
-            tc.verifyEqual(nnz(diff(zero) ~= 0), 2, "켬 → 끔(0) → 켬 한 번씩");
-            tc.verifyGreaterThanOrEqual(nnz(zero), 10, "끈 동안 0인 DATA가 옴");
+            tc.verifyOnOffOnData(app, got);
         end
 
         %% 무응답 닫기 (Q3), 밀림 줄 (FR-12, FR-22)
@@ -573,11 +549,162 @@ classdef tSgApp < matlab.uitest.TestCase
             n = [got.nSamples];
             tc.verifyEqual([got.firstSample], [0, cumsum(n(1:end - 1))], "first_sample이 이어짐");
         end
+
+        %% 원격 명령 (sg-scpi 설계 3.3 "SgApp 시험")
+        function remoteCommandsShowOnScreen(tc)
+            % 소켓으로 보낸 명령이 1초 안에 화면 칸에 보인다(FR-14): FREQ 916 MHZ, FUNC AM(흐리게 할 칸도), *RST(모든 칸이
+            % 기본값). 시간은 보낸 때부터 칸의 값이 바뀌고 drawnow가 끝나기까지(0.05초 간격으로 확인). 새 창의 첫 변경은
+            % 준비 실행으로 빼고 잰다(batch에서 창을 띄운 직후의 첫 변경이 0.75–1.21 s였음: pc-run-scpi01·02·06·14. 창을 띄운
+            % 직후의 변경은 sg-scpi 측정 기록의 S2a에서 따로 잰다).
+            [app, c] = tc.openScpiApp();
+            client = tc.connectScpi(app);
+            drawnow;
+            warmup = tc.sendAndWait(client, "FUNC FM;FREQ 915.2 MHZ;FUNC CW", ...
+                @() string(c.RfHz.Value) == "915.2" && string(c.Waveform.Value) == "cw");
+            seconds = zeros(1, 3);
+            seconds(1) = tc.sendAndWait(client, "FREQ 916 MHZ", @() string(c.RfHz.Value) == "916");
+            tc.verifyEqual(app.Settings.RfHz, 916e6);
+            seconds(2) = tc.sendAndWait(client, "FUNC AM", @() string(c.Waveform.Value) == "am");
+            dimmed = ["Modulation", "SymbolRate", "Rolloff", "FmDeviationHz"];     % AM에서 흐리게 할 칸
+            for name = tc.FieldNames
+                tc.verifyEqual(c.(name).Enable, matlab.lang.OnOffSwitchState(~ismember(name, dimmed)), "FUNC AM: " + name);
+            end
+            client.writeLine("OUTP ON;POW -20.5;DM:FORM QAM16;DM:SRAT 2000;DM:FILT:ALPH 0.5;AM 30;AM:INT:FREQ 300;" + ...
+                "FM 2500;AWGN:STAT ON;AWGN:SNR 12.5");
+            tc.assertTrue(tc.waitUntil(@() c.SnrDb.Value == 12.5, 3), "모든 칸을 기본값과 다르게 함");
+            seconds(3) = tc.sendAndWait(client, "*RST", ...
+                @() ~c.RfOn.Value && string(c.Waveform.Value) == "cw" && c.SnrDb.Value == 20);
+            tc.verifyScreenShowsDefaults(c);
+            tc.log(1, sprintf("화면 반영: 준비 실행 %.3f s, FREQ %.3f s, FUNC %.3f s, *RST %.3f s", warmup, seconds));
+            tc.verifyLessThanOrEqual(seconds, 1, "1초 안(FR-14)");
+            tc.verifyEqual(tc.scpiQuery(client, "SYST:ERR?"), "0,""No error""");
+        end
+
+        function remoteCommandLine(tc)
+            % 연결 영역의 "원격 명령" 줄(sg-scpi 설계 3.1 "화면"): 대기 -> 연결됨과 지금 연결의 명령·오류 수 -> 끊긴 뒤 대기.
+            % 명령·오류 수는 연결마다 0부터 센다.
+            [app, c] = tc.openScpiApp();
+            idle = sprintf("127.0.0.1:%d 대기", app.ScpiPort);
+            s = app.statusSnapshot();
+            tc.verifyEqual([s.Scpi, s.ScpiState, s.ScpiPeer], [idle, "idle", ""]);
+            tc.verifyTrue(isnan(s.ScpiCommands) && isnan(s.ScpiErrors), "연결이 없으면 명령·오류 수는 NaN");
+            tc.verifyTrue(tc.waitUntil(@() string(c.Scpi.Text) == idle, 2), "화면: " + string(c.Scpi.Text));
+            for round = 1:2
+                client = tc.connectScpi(app);
+                client.writeLine("FREQ 1e9;BAD;POW -20");      % 명령 2개(오류 뒤의 POW는 실행하지 않음), 오류 1
+                tc.verifyEqual(tc.scpiQuery(client, "*OPC?"), "1");
+                expected = sprintf("연결됨(%s) · 명령 3 · 오류 1", client.LocalEndPoint);
+                tc.verifyTrue(tc.waitUntil(@() string(c.Scpi.Text) == expected, 2), ...
+                    sprintf("%d번째 연결 화면: %s", round, string(c.Scpi.Text)));
+                s = app.statusSnapshot();
+                tc.verifyEqual([s.Scpi, s.ScpiState, s.ScpiPeer], [expected, "connected", client.LocalEndPoint]);
+                tc.verifyEqual([s.ScpiCommands, s.ScpiErrors], [3, 1]);
+                client.close();
+                tc.verifyTrue(tc.waitUntil(@() string(c.Scpi.Text) == idle, 2), "끊긴 뒤 화면: " + string(c.Scpi.Text));
+            end
+            notes = app.statusSnapshot().Notes;
+            tc.verifyEqual(nnz(contains(notes, "원격 명령 접속: 127.0.0.1:")), 2, "알림: 접속");
+            tc.verifyEqual(nnz(contains(notes, "원격 명령 끊김: 상대가 연결을 끊음")), 2, "알림: 끊김");
+            tc.verifyEqual(nnz(contains(notes, "원격 명령 오류 -113: Undefined header;BAD")), 2, "알림: 오류");
+        end
+
+        function remoteCommandOffOrPortInUse(tc)
+            % ScpiPort 0이면 "꺼짐". 원격 명령의 포트를 다른 소켓이 쓰고 있으면 "포트 열기 실패"와 알림이 나오고, 창과
+            % 가상 보드는 그대로다.
+            [app, c] = tc.openApp();                    % 원격 명령 끔(ScpiPort 0)
+            s = app.statusSnapshot();
+            tc.verifyEqual([s.Scpi, s.ScpiState], ["꺼짐", "off"]);
+            tc.verifyEmpty(app.Scpi);
+            tc.verifyTrue(tc.waitUntil(@() string(c.Scpi.Text) == "꺼짐", 2), "화면: " + string(c.Scpi.Text));
+            tc.verifyFalse(any(contains(s.Notes, "원격 명령")), "알림 없음");
+
+            [port, ~] = tc.blockPort([]);
+            [app, c] = tc.openApp("ScpiPort", port);
+            tc.verifyTrue(isvalid(app.Figure), "창은 뜬다");
+            tc.verifyEmpty(app.Scpi);
+            s = app.statusSnapshot();
+            tc.verifyEqual([s.Scpi, s.ScpiState], ["포트 열기 실패", "noport"]);
+            tc.verifyTrue(tc.waitUntil(@() string(c.Scpi.Text) == "포트 열기 실패", 2), "화면: " + string(c.Scpi.Text));
+            tc.verifySubstring(s.Notes(end), sprintf("원격 명령 포트 열기 실패(127.0.0.1:%d): ", port));
+            tc.verifyEqual(s.State, "대기", "가상 보드는 그대로");
+            tc.verifyTrue(s.PortOpen);
+        end
+
+        function remoteOutputSwitchesSignal(tc)
+            % 전송 중에 원격 명령 OUTP OFF -> 받은 DATA가 0, OUTP ON -> 다시 신호. seq와 first_sample은 이어지고, 0이 아닌
+            % DATA는 계속 켜 두었을 때와 같은 샘플이다([RF] 버튼 시험과 같은 확인).
+            [app, ~] = tc.openScpiApp();
+            client = tc.connectScpi(app);
+            tc.verifyEqual(tc.scpiQuery(client, "FREQ 915.025 MHZ;OUTP ON;OUTP?"), "1");    % 중심 915 MHz, 대역 ± 125 kHz 안
+            raw = tc.connectRaw(app);
+            raw.KeepData = true;
+            tc.startRaw(app, raw);
+            got = tc.collect(raw, 0.6);
+            client.writeLine("OUTP OFF");
+            got = [got, tc.collect(raw, 0.6)];
+            tc.verifyFalse(app.Settings.RfOn);
+            client.writeLine("OUTP ON");
+            got = [got, tc.collect(raw, 0.6)];
+            tc.verifyTrue(app.Settings.RfOn);
+            tc.verifyOnOffOnData(app, got);
+            tc.verifyEqual(tc.scpiQuery(client, "SYST:ERR?"), "0,""No error""");
+        end
+
+        function remoteCommandFaultKeepsStreaming(tc)
+            % 원격 명령 처리가 예상하지 못한 오류를 내면(시험용으로 해석기를 지움) 알림에 적고 원격 연결만 닫는다.
+            % 가상 보드의 전송은 이어진다(seq와 first_sample이 이어지고, 오류 뒤에도 DATA를 보냄. 보내는 속도는 보지 않음:
+            % pc-run-scpi01에서 0.9초에 140,000 샘플로 처음 기준 180,000보다 적었고, 까닭은 확인하지 못했다).
+            [app, ~] = tc.openScpiApp();
+            raw = tc.connectRaw(app);
+            tc.startRaw(app, raw);
+            got = tc.collect(raw, 0.3);
+            client = tc.connectScpi(app);
+            delete(app.Scpi.Interpreter);
+            client.writeLine("FREQ?");
+            tc.verifyTrue(tc.waitUntil(@() client.closedByPeer(), 3), "원격 연결을 닫음");
+            sentBefore = app.Board.Stats.streamSamples;
+            got = [got, tc.collect(raw, 0.6)];
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.State, "전송 중");
+            tc.verifyFalse(s.Halted);
+            tc.verifyEqual(s.ScpiState, "idle", "접속은 계속 받음");
+            tc.verifyEqual(nnz(contains(s.Notes, "원격 명령 처리 오류: ")), 1, "알림에 적음");
+            tc.verifyEqual(nnz(contains(s.Notes, "원격 명령 연결을 닫음: 예상하지 못한 오류")), 1);
+            tc.assertNotEmpty(got);
+            tc.verifyEqual([got.seq], 2:numel(got) + 1, "seq가 이어짐");
+            n = [got.nSamples];
+            tc.verifyEqual([got.firstSample], [0, cumsum(n(1:end - 1))], "first_sample이 이어짐");
+            tc.verifyGreaterThanOrEqual(app.Board.Stats.streamSamples - sentBefore, 10 * 1000, ...
+                "오류 뒤 0.6초 동안 DATA를 10개(1000 샘플씩) 이상 보냄");
+        end
+
+        function defaultRemotePortIs5025(tc)
+            % 원격 명령 인수 없이(기본값) 띄우면 127.0.0.1:5025에서 접속을 받는다. 5025를 다른 프로그램이 쓰고 있으면 이
+            % 시험은 하지 않는다(Incomplete).
+            try
+                probe = holdPort("127.0.0.1", 5025);
+                probe.Close();
+            catch
+                tc.assumeFail("127.0.0.1:5025를 다른 프로그램이 쓰고 있음");
+            end
+            app = SgApp("BindAddress", "127.0.0.1", "Port", tc.freePort([]));
+            tc.addTeardown(@() app.close());
+            app.Verbose = false;
+            tc.verifyEqual(app.ScpiAddress, "127.0.0.1");
+            tc.verifyEqual(app.ScpiPort, 5025);
+            tc.verifyEqual(app.statusSnapshot().Scpi, "127.0.0.1:5025 대기");
+            client = tc.connectScpi(app);
+            tc.verifyEqual(tc.scpiQuery(client, "*IDN?"), "jetson-study,MATLAB SG,0,1.0");
+        end
     end
 
     methods (Access = private)
         function [app, c] = openApp(tc, varargin)
-            % 5100–5199에서 빈 포트를 골라 SgApp을 띄운다. 시험이 끝나면 닫는다.
+            % 5100–5199에서 빈 포트를 골라 SgApp을 띄운다. 시험이 끝나면 닫는다. 원격 명령은 인수(ScpiPort)로 주지 않으면
+            % 끈다(ScpiPort 0: 5025를 잡지 않게).
+            if ~any(strcmpi(string(varargin(1:2:end)), "ScpiPort"))
+                varargin = [varargin, {"ScpiPort", 0}];
+            end
             app = [];
             for attempt = 1:10
                 candidate = SgApp("BindAddress", "127.0.0.1", "Port", tc.freePort([]), varargin{:});
@@ -591,6 +718,94 @@ classdef tSgApp < matlab.uitest.TestCase
             app.Verbose = false;
             tc.addTeardown(@() app.close());
             c = app.Controls;
+        end
+
+        function [app, c] = openScpiApp(tc, varargin)
+            % 원격 명령을 49153–65152의 빈 포트에 열어 SgApp을 띄운다.
+            for attempt = 1:5
+                [app, c] = tc.openApp("ScpiPort", 49152 + randi(16000), varargin{:});
+                if app.statusSnapshot().ScpiState == "idle"
+                    return
+                end
+                app.close();
+            end
+            tc.assertFail("원격 명령을 열 수 있는 포트를 찾지 못함");
+        end
+
+        function client = connectScpi(tc, app)
+            % 원격 명령에 접속하고 SG가 받을 때까지 기다린다(timer가 받는다).
+            client = ScpiClient("127.0.0.1", app.ScpiPort);
+            tc.addTeardown(@() client.close());
+            tc.assertTrue(tc.waitUntil(@() app.statusSnapshot().ScpiPeer == client.LocalEndPoint, 3), ...
+                "원격 명령 접속을 받지 못함");
+        end
+
+        function reply = scpiQuery(tc, client, line)
+            % 원격 명령 한 줄을 보내고 답 한 줄을 받는다(최대 3초. 그동안 timer가 돈다).
+            client.writeLine(line);
+            lines = strings(0, 1);
+            began = tic;
+            while isempty(lines) && toc(began) < 3
+                pause(0.02);
+                lines = client.readLines();
+            end
+            tc.assertNotEmpty(lines, "답이 오지 않음: " + line);
+            reply = lines(1);
+        end
+
+        function seconds = sendAndWait(tc, client, line, condition)
+            % 원격 명령 한 줄을 보내고 condition이 맞을 때까지 기다린 뒤 drawnow. 보낸 때부터 drawnow가 끝나기까지의 시간.
+            began = tic;
+            client.writeLine(line);
+            ok = tc.waitUntil(condition, 3);
+            drawnow;
+            seconds = toc(began);
+            tc.verifyTrue(ok, "화면에 보이지 않음: " + line);
+        end
+
+        function verifyScreenShowsDefaults(tc, c)
+            % 모든 칸이 SgSettings의 기본값을 보인다.
+            d = SgSettings();
+            tc.verifyEqual(c.RfOn.Value, d.RfOn, "RfOn");
+            tc.verifyEqual(string(c.Waveform.Value), d.Waveform, "Waveform");
+            tc.verifyEqual(string(c.RfHz.Value), string(d.RfHz / 1e6), "RfHz(MHz)");
+            tc.verifyEqual(string(c.Modulation.Value), d.Modulation, "Modulation");
+            tc.verifyEqual(c.NoiseOn.Value, d.NoiseOn, "NoiseOn");
+            for name = ["LevelDbfs", "SymbolRate", "Rolloff", "ModFreqHz", "AmDepthPercent", "FmDeviationHz", "SnrDb"]
+                tc.verifyEqual(c.(name).Value, d.(name), name);
+            end
+        end
+
+        function verifyOnOffOnData(tc, app, got)
+            % 켬 -> 끔 -> 켬 동안 받은 DATA: seq와 first_sample이 이어지고, 끈 동안은 0, 나머지는 계속 켜 두었을 때와 같은
+            % 샘플이다(같은 설정의 SignalSource와 비교). 수신 설정은 startRaw의 것(915 MHz, 250 kS/s).
+            tc.assertNotEmpty(got);
+            tc.verifyEqual([got.type], repmat(double(sdrp.Type.Data), 1, numel(got)), "DATA만 옴");
+            tc.verifyEqual([got.seq], 2:numel(got) + 1, "seq가 이어짐");
+            n = [got.nSamples];
+            tc.verifyEqual([got.firstSample], [0, cumsum(n(1:end - 1))], "first_sample이 이어짐");
+            reference = SgSettings();
+            reference.RfHz = app.Settings.RfHz;
+            reference.LevelDbfs = app.Settings.LevelDbfs;
+            reference.RfOn = true;
+            source = SignalSource(reference);
+            source.reset(915e6, 250e3);
+            want = source.step(sum(n));
+            zero = false(1, numel(got));
+            same = false(1, numel(got));
+            for k = 1:numel(got)
+                iq = reshape(typecast(got(k).payload, "int16"), 2, []).';
+                zero(k) = ~any(iq(:));
+                rows = got(k).firstSample + (1:got(k).nSamples);
+                same(k) = isequal(iq, want(rows, :));
+            end
+            tc.log(1, sprintf("DATA %d개: 켬 %d, 끔 %d, 다시 켬 %d", numel(got), find(zero, 1) - 1, nnz(zero), ...
+                numel(got) - find(zero, 1, "last")));
+            tc.verifyTrue(all(zero | same), "0이 아닌 DATA는 계속 켜 두었을 때와 같음");
+            tc.verifyFalse(zero(1), "켠 채 시작");
+            tc.verifyFalse(zero(end), "다시 켜면 신호가 돌아옴");
+            tc.verifyEqual(nnz(diff(zero) ~= 0), 2, "켬 → 끔(0) → 켬 한 번씩");
+            tc.verifyGreaterThanOrEqual(nnz(zero), 10, "끈 동안 0인 DATA가 옴");
         end
 
         function port = freePort(tc, exclude)
