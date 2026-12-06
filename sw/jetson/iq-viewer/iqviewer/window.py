@@ -57,8 +57,11 @@ class ClientSignal(QtCore.QObject):
     state_changed = QtCore.pyqtSignal(str)
 
 
-def _client_factory(host, port, config, on_state=None):
-    return icd.IcdClient(host, port, config, on_state=on_state)
+def _client_factory(host, port, config, on_state=None, transport="tcp"):
+    return icd.IcdClient(host, port, config, on_state=on_state, transport=transport)
+
+
+TRANSPORT_ITEMS = ("TCP", "UDP (실험)")   # "전송" 칸(작업 261205 FR-12). 순서는 icd.TRANSPORTS와 같다
 
 
 def waterfall_lut():
@@ -144,6 +147,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.f_port = QtWidgets.QSpinBox()
         self.f_port.setRange(1, 65535)
         self.f_port.setValue(a.port)
+        transport = getattr(a, "transport", "tcp")
+        self.f_transport = QtWidgets.QComboBox()
+        for text in TRANSPORT_ITEMS:
+            self.f_transport.addItem(text)
+        self.f_transport.setCurrentIndex(icd.TRANSPORTS.index(transport))
+        # TCP로 되돌릴 때의 블록 값: 실행 옵션의 값. UDP로 띄우며 --pkt-samples를 주지 않았으면 4096.
+        self.tcp_pkt = a.pkt_samples if (transport == "tcp" or getattr(a, "pkt_samples_given", True)) else 4096
         self.f_fc = QtWidgets.QLineEdit("{:.6f}".format(a.fc / 1e6))
         self.f_fs = QtWidgets.QComboBox()
         self.f_fs.setEditable(True)
@@ -171,6 +181,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.f_full.setValue(a.full_scale)
         form.addRow("주소", self.f_host)
         form.addRow("포트", self.f_port)
+        form.addRow("전송", self.f_transport)
         form.addRow("중심 주파수 (MHz)", self.f_fc)
         form.addRow("샘플률", self.f_fs)
         form.addRow("대역폭 (Hz)", self.f_bw)
@@ -193,8 +204,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.input_error.setStyleSheet("color: #c00000")
         self.input_error.setWordWrap(True)
         form.addRow(self.input_error)
-        self.setup_fields = [self.f_host, self.f_port, self.f_fc, self.f_fs, self.f_bw, self.f_ch,
+        self.setup_fields = [self.f_host, self.f_port, self.f_transport, self.f_fc, self.f_fs, self.f_bw, self.f_ch,
                              self.f_gain_mode, self.f_gain_db, self.f_pkt, self.f_full]
+        self.f_transport.currentIndexChanged.connect(self.on_transport_changed)
+        self.f_ch.currentIndexChanged.connect(self.on_channel_changed)
         box.addWidget(setup)
 
         # 신호 정보(Q1 A): 수신 설정이 아니라 그리는 방법이라 수신 중에도 바꾼다. Enter나 다른 칸으로
@@ -449,7 +462,28 @@ class MainWindow(QtWidgets.QMainWindow):
                 widget.setFocus()
                 problem = "{}: {}".format(label, problem)
             raise ValueError(problem)
+        if icd.check_transport(config, self.transport()):
+            self.f_pkt.setFocus()
+            raise ValueError("블록: " + icd.UDP_LIMIT_TEXT)
         return host, self.f_port.value(), config, self.f_full.value()
+
+    def transport(self):
+        """"전송" 칸의 값: "tcp" 또는 "udp"."""
+        return icd.TRANSPORTS[self.f_transport.currentIndex()]
+
+    def on_transport_changed(self, _index=None):
+        """UDP로 바꾸면 블록을 그 채널 수의 한도로, TCP로 바꾸면 실행 옵션의 값으로(설계 3.1)."""
+        if self.transport() == "udp":
+            self.f_pkt.setValue(icd.udp_pkt_limit(self.f_ch.currentIndex() + 1))
+        else:
+            self.f_pkt.setValue(self.tcp_pkt)
+
+    def on_channel_changed(self, _index=None):
+        """UDP에서 채널을 바꿔 블록이 새 한도를 넘으면 한도로 줄인다."""
+        if self.transport() == "udp":
+            limit = icd.udp_pkt_limit(self.f_ch.currentIndex() + 1)
+            if self.f_pkt.value() > limit:
+                self.f_pkt.setValue(limit)
 
     def running(self):
         return self.client is not None and self.client.running()
@@ -463,7 +497,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.input_error.setText(str(error))
             return
         self.input_error.setText("")
-        client = self.client_factory(host, port, config, on_state=self.client_signal.state_changed.emit)
+        # TCP면 이전과 같은 인수로 부른다(시험의 가짜 클라이언트 등 지금의 만드는 함수를 그대로 쓰게).
+        extra = {"transport": "udp"} if self.transport() == "udp" else {}
+        client = self.client_factory(host, port, config, on_state=self.client_signal.state_changed.emit, **extra)
         self.client = client
         self.client_channels = list(client.channels)
         # 중심 주파수와 샘플률(축)은 보드가 받아들인 뒤 refresh()가 바꾼다((1) 고침). 풀스케일은 표시기의 값이다.

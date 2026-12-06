@@ -653,9 +653,32 @@ def measurement_lines(stats, rate, results, fps, receiving, shown=None, settings
     errors = "손실 {}  순서 오류 {}  미확인 구간 {}  형식 오류 {}  접속 {}회".format(
         stats["lost_samples"], stats["order_errors"], stats["unverified_gaps"],
         stats["format_errors"], stats["connects"])
-    return [("상태", state_text(stats)), ("수신 설정", config_text(config)),
+    rate_text = "{:,.0f} /s".format(rate)
+    # UDP 모드(작업 261205 FR-22): 있는 줄 끝에 붙인다. 키가 없으면(시험의 가짜 통계) 이전과 같은 글자다.
+    if stats.get("late_max_1s_ms") is not None:
+        rate_text += " · 늦음 최대 {:.1f} ms".format(stats["late_max_1s_ms"])
+    if stats.get("transport") == "UDP":
+        errors += "\nUDP: 받음 {:,}  잃음 {:,}  늦게 옴·중복 {:,}  SG 건너뜀 {:,}".format(
+            stats["data_msgs"], stats["udp_lost"], stats["udp_late"], stats["udp_skipped"])
+    return [("상태", state_text(stats)), ("수신 설정", config_text(config) + transport_text(stats)),
             ("수신 전력", power), ("피크", peak), ("신호 정보", signal), ("성상도", const), ("워터폴", fall),
-            ("받은 샘플률", "{:,.0f} /s".format(rate)), ("손실·오류", errors), ("그리기", "{:.1f} 회/s".format(fps))]
+            ("받은 샘플률", rate_text), ("손실·오류", errors), ("그리기", "{:.1f} 회/s".format(fps))]
+
+
+def transport_text(stats):
+    """"수신 설정" 끝에 붙이는 전송 방식(작업 261205 FR-22). 통계에 키가 없으면 "".
+
+    접속 전("-")에는 고른 방식을 보인다. UDP를 골랐는데 TCP가 됐으면 그 까닭을 괄호에 적는다.
+    """
+    actual = stats.get("transport")
+    if actual is None:
+        return ""
+    if actual == "-":
+        actual = stats.get("transport_req", "-")
+    elif actual == "UDP":
+        return " · 전송 UDP (포트 {})".format(stats.get("udp_port", 0))
+    note = stats.get("transport_note", "")
+    return " · 전송 {}{}".format(actual, " ({})".format(note) if note else "")
 
 
 # ---- 초당 그리기 횟수 ---------------------------------------------------------------

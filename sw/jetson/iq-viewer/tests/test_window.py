@@ -510,5 +510,66 @@ class WindowSmokeTest(unittest.TestCase):
         self.assertGreaterEqual(label.height(), need)
 
 
+
+@unittest.skipUnless(HAVE_QT, "PyQt5 또는 pyqtgraph가 없음(PC). 젯슨에서 실행한다")
+class UdpWindowTest(unittest.TestCase):
+    """"전송" 칸(작업 261205 viewer-udp W1–W3, FR-12, FR-19)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from iqviewer import window
+        cls.window = window
+        cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["test"])
+
+    def make(self, argv):
+        self.made = []
+        self.extra = []
+
+        def factory(host, port, config, on_state=None, **kwargs):
+            self.extra.append(kwargs)
+            client = FakeClient(host, port, config, on_state)
+            self.made.append(client)
+            return client
+
+        win = self.window.MainWindow(cli.parse_args(argv + ["--quiet"]), factory)
+        self.addCleanup(win.close)
+        return win
+
+    def test_w1_default_tcp(self):
+        win = self.make([])
+        self.assertEqual((win.f_transport.currentText(), win.transport(), win.f_pkt.value()), ("TCP", "tcp", 4096))
+        win.on_start()
+        self.assertEqual(self.extra, [{}])                    # TCP면 지금의 인수 그대로 만든다
+        self.assertFalse(win.f_transport.isEnabled())         # 동작 중에는 잠근다
+        win.on_stop()
+
+    def test_w2_block_follows_transport_and_channels(self):
+        win = self.make([])
+        win.f_transport.setCurrentIndex(1)
+        self.assertEqual((win.f_transport.currentText(), win.f_pkt.value()), ("UDP (실험)", 360))
+        win.f_ch.setCurrentIndex(2)                           # RX1+RX2: 한도 180으로 줄인다
+        self.assertEqual(win.f_pkt.value(), 180)
+        win.f_ch.setCurrentIndex(1)                           # RX2 하나: 한도 360, 줄이기만 한다
+        self.assertEqual(win.f_pkt.value(), 180)
+        win.f_transport.setCurrentIndex(0)
+        self.assertEqual(win.f_pkt.value(), 4096)             # 실행 옵션의 값으로
+        win = self.make(["--transport", "udp", "--ch-mask", "3"])
+        self.assertEqual((win.transport(), win.f_pkt.value()), ("udp", 180))
+        win.f_transport.setCurrentIndex(0)
+        self.assertEqual(win.f_pkt.value(), 4096)             # --pkt-samples를 주지 않았으면 4096
+
+    def test_w3_udp_limit_and_start(self):
+        win = self.make(["--transport", "udp"])
+        win.f_pkt.setValue(361)
+        win.on_start()
+        self.assertEqual(self.made, [])
+        self.assertEqual(win.input_error.text(), "블록: UDP에서는 1채널 360, 2채널 180 이하여야 합니다")
+        win.f_pkt.setValue(360)
+        win.on_start()
+        self.assertEqual(self.extra, [{"transport": "udp"}])
+        self.assertEqual(self.made[0].config["pkt_samples"], 360)
+        self.assertEqual(win.input_error.text(), "")
+        win.on_stop()
+
 if __name__ == "__main__":
     unittest.main()

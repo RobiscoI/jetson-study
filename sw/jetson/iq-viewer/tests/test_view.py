@@ -665,5 +665,121 @@ class DrawDataTest(unittest.TestCase):
         self.assertFalse(every.due(12.7))
 
 
+
+class UdpViewTest(unittest.TestCase):
+    """UDP 모드의 화면 글자, 상태 줄, 요약, 실행 옵션(작업 261205 viewer-udp V1–V3, FR-12, FR-19, FR-22, FR-23)."""
+
+    UDP = dict(transport_req="UDP", transport="UDP", transport_note="", udp_port=40123, data_msgs=2778,
+               udp_lost=1, udp_late=2, udp_skipped=3, late_max_1s_ms=3.2)
+
+    @staticmethod
+    def stats(**kwargs):
+        stats = TextTest.base_stats()
+        stats.update(kwargs)
+        return stats
+
+    def test_v1_measurement_lines(self):
+        base = dict(view.measurement_lines(self.stats(), 1000.0, None, 0.0, True))
+        self.assertEqual(base["받은 샘플률"], "1,000 /s")                       # 키가 없으면 이전과 같다
+        self.assertNotIn("전송", base["수신 설정"])
+        self.assertNotIn("UDP", base["손실·오류"])
+        lines = dict(view.measurement_lines(self.stats(**self.UDP), 1000.0, None, 0.0, True))
+        self.assertEqual(lines["수신 설정"], base["수신 설정"] + " · 전송 UDP (포트 40123)")
+        self.assertEqual(lines["받은 샘플률"], "1,000 /s · 늦음 최대 3.2 ms")
+        self.assertEqual(lines["손실·오류"], base["손실·오류"] + "\nUDP: 받음 2,778  잃음 1  늦게 옴·중복 2  SG 건너뜀 3")
+        tcp = dict(view.measurement_lines(self.stats(transport_req="UDP", transport="TCP",
+                                                     transport_note="보드가 UDP를 받지 않음(−38)"),
+                                          1000.0, None, 0.0, True))
+        self.assertEqual(tcp["수신 설정"], base["수신 설정"] + " · 전송 TCP (보드가 UDP를 받지 않음(−38))")
+        self.assertEqual(tcp["손실·오류"], base["손실·오류"])
+        plain = dict(view.measurement_lines(self.stats(transport_req="TCP", transport="TCP", transport_note=""),
+                                            1000.0, None, 0.0, True))
+        self.assertEqual(plain["수신 설정"], base["수신 설정"] + " · 전송 TCP")
+        before = dict(view.measurement_lines(self.stats(transport_req="UDP", transport="-", transport_note=""),
+                                             0.0, None, 0.0, False))
+        self.assertTrue(before["수신 설정"].endswith(" · 전송 UDP"), before["수신 설정"])
+
+    def test_v2_status_line(self):
+        from iqviewer import report
+        old = "수신 중 | 1,000 샘플/s | 손실 0 | 순서 오류 0 | 미확인 구간 0 | 형식 오류 0 | 접속 1회"
+        self.assertEqual(report.status_line(self.stats(), 1000.0), old)        # 키가 없으면 이전과 같다
+        self.assertEqual(report.status_line(self.stats(**self.UDP), 1000.0),
+                         old + " | 전송 UDP:40123 | 잃은 데이터그램 1 | 늦게 옴·중복 2 | SG 건너뜀 3 | 늦음 최대 3.2 ms")
+        self.assertEqual(report.status_line(self.stats(transport_req="TCP", transport="TCP", late_max_1s_ms=0.5), 1000.0),
+                         old + " | 늦음 최대 0.5 ms")                           # TCP를 고르면 전송 칸이 없다
+        self.assertEqual(report.status_line(self.stats(transport_req="UDP", transport="TCP",
+                                                       transport_note="TRANSPORT에 답이 없어 TCP로 다시 접속함",
+                                                       late_max_1s_ms=None), 1000.0),
+                         old + " | 전송 TCP (TRANSPORT에 답이 없어 TCP로 다시 접속함)")
+
+    def test_v3_summary_keys(self):
+        from iqviewer import report
+        keys = ["transport_req", "transport", "transport_note", "udp_port", "udp_rcvbuf_req", "udp_rcvbuf", "udp_lost",
+                "udp_late", "udp_skipped", "udp_after_stop", "udp_last_error", "late_count", "late_median_ms",
+                "late_p95_ms", "late_max_ms", "late_below", "late_above"]
+        args = cli.parse_args(["--transport", "udp"])
+        summary = report.summarize(args, None, 1.0)
+        self.assertTrue(set(keys) <= set(summary), set(keys) - set(summary))
+        self.assertEqual((summary["transport_req"], summary["transport"], summary["pkt_samples"], summary["late_count"],
+                          summary["late_median_ms"]), ("UDP", "-", 360, 0, None))
+
+        class Fake(object):
+            channels = [0]
+            config = dict(CONFIG_1M, pkt_samples=360)
+
+            def stats(self):
+                out = dict(UdpViewTest.stats(**UdpViewTest.UDP), samples=10, bytes=0, link_errors=0, stream_id=1,
+                           udp_rcvbuf_req=212992, udp_rcvbuf=425984, udp_after_stop=4, udp_last_error="x")
+                out["detail"] = ""
+                return out
+
+            def latest(self, _count, _index=0):
+                return np.zeros((0, 2), dtype=np.int16)
+
+            def lateness_summary(self):
+                return dict(late_count=5, late_median_ms=1.2, late_p95_ms=3.4, late_max_ms=5.6, late_below=0,
+                            late_above=1)
+
+        summary = report.summarize(cli.parse_args([]), Fake(), 1.0)
+        self.assertEqual([summary[k] for k in keys],
+                         ["UDP", "UDP", "", 40123, 212992, 425984, 1, 2, 3, 4, "x", 5, 1.2, 3.4, 5.6, 0, 1])
+
+    def test_v3b_after_stop_is_read_after_stopping(self):
+        """V3b: 요약의 udp_after_stop은 정지한 뒤의 값이다(다른 값은 정지 전, 3.4 J2에서 찾음)."""
+        from iqviewer import report
+
+        class Fake(object):
+            def __init__(self):
+                self.after = 0
+
+            def stop(self):
+                self.after = 7                  # STOP을 보낸 뒤 데이터그램 7개를 검사만 하고 버림
+                return True
+
+            def stats(self):
+                return dict(state="정지", udp_after_stop=self.after)
+
+        summary = report.finish(dict(udp_after_stop=0, data_msgs=10), Fake())
+        self.assertEqual((summary["udp_after_stop"], summary["data_msgs"], summary["final_state"],
+                          summary["stopped_cleanly"]), (7, 10, "정지", True))
+        tcp = report.finish(dict(data_msgs=10), Fake())                 # 키가 없는 요약에는 넣지 않는다
+        self.assertNotIn("udp_after_stop", tcp)
+
+    def test_udp_options(self):
+        """--transport와 --pkt-samples 기본값, UDP 크기 한도(FR-12, FR-19)."""
+        args = cli.parse_args([])
+        self.assertEqual((args.transport, args.pkt_samples, args.pkt_samples_given), ("tcp", 4096, False))
+        self.assertEqual(cli.parse_args(["--transport", "udp"]).pkt_samples, 360)
+        self.assertEqual(cli.parse_args(["--transport", "udp", "--ch-mask", "2"]).pkt_samples, 360)
+        self.assertEqual(cli.parse_args(["--transport", "udp", "--ch-mask", "3"]).pkt_samples, 180)
+        self.assertEqual(cli.parse_args(["--transport", "udp", "--pkt-samples", "100"]).pkt_samples, 100)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit):
+                cli.parse_args(["--transport", "udp", "--ch-mask", "3", "--pkt-samples", "181"])
+        self.assertIn("UDP에서는 1채널 360, 2채널 180 이하여야 합니다", err.getvalue())
+        with mock.patch.object(icd, "IcdClient") as made:
+            cli.make_client(cli.parse_args(["--transport", "udp"]))
+        self.assertEqual(made.call_args[1], {"transport": "udp"})
+
 if __name__ == "__main__":
     unittest.main()

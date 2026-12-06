@@ -5,7 +5,7 @@
 
 | 인터페이스 | 방향 | 상태 |
 | --- | --- | --- |
-| [IQ 스트림](#iq-스트림) | 표시기(젯슨) ↔ 가상 보드(PC의 MATLAB SG) | 구현함(2026-12-04). PC ↔ 젯슨(USB)의 통합 시험과 측정: `viewer-core`까지는 `tcpserver`로 만든 앞 가상 보드로, 그 뒤(`viewer-mod` 2·3차, `sg-app` 2차, 2026-12-04–05)는 .NET 소켓으로 바꾼 지금 가상 보드로 함. 실제 보드와는 시험하지 않음. [UDP 모드](#udp-모드-실험-기능-팀-icd-확장-제안)는 실험 기능이고 형식 코드만 있음(2026-12-05, `sdrp-udp`) |
+| [IQ 스트림](#iq-스트림) | 표시기(젯슨) ↔ 가상 보드(PC의 MATLAB SG) | 구현함(2026-12-04). PC ↔ 젯슨(USB)의 통합 시험과 측정: `viewer-core`까지는 `tcpserver`로 만든 앞 가상 보드로, 그 뒤(`viewer-mod` 2·3차, `sg-app` 2차, 2026-12-04–05)는 .NET 소켓으로 바꾼 지금 가상 보드로 함. 실제 보드와는 시험하지 않음. [UDP 모드](#udp-모드-실험-기능-팀-icd-확장-제안)는 실험 기능이다. 형식 코드(2026-12-05, `sdrp-udp`)와 표시기의 UDP 수신(2026-12-05, `viewer-udp`, 시험 상대 `udp_board.py`와만 UDP로 시험함)이 있고, SG는 아직 UDP로 보내지 않음(`sg-udp`) |
 | [SG 원격 명령](#sg-원격-명령) | 다른 프로그램 → MATLAB SG | 구현함(2026-12-05, `sg-scpi`). PC 안(127.0.0.1)에서만 시험함. 젯슨은 쓰지 않음 |
 
 근거: [`aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md`](aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md)의 ADR-01–ADR-04
@@ -154,13 +154,13 @@
 
 길이가 틀린 TRANSPORT: 제안 8.1은 길이가 8이 아닌 TRANSPORT에 ACK(−22)로 답하게 한다(상한은 정하지 않음). 이 저장소는 64바이트 이하에만 그렇게 하고 연결을 두며, 64를 넘으면 다른 명령처럼 응답 없이 닫는다(작업 261205 요구사항 FR-01). 길이가 틀린 다른 명령에 응답 없이 연결을 닫는 것(위 "ICD가 정하지 않은 상황의 처리")과 다르다. 지금 가상 보드는 TRANSPORT를 모르는 종류로 보고 길이와 관계없이(64바이트 이하) ACK(−38)로 답한다(위 "알 수 없는 메시지 종류"). `sg-udp`에서 "UDP 허용"을 켠 SG는 위처럼 답하게 바꾼다(끈 SG는 모든 TRANSPORT에 −38로 답하고, 처음 띄울 때 꺼져 있다). 팀이 길이 오류의 처리를 정하면(위 "팀에 확인할 것" 2. 제안 원고는 같은 질문을 Issue #5의 3으로 적었다) 둘 다 그에 맞춘다.
 
-구현 상태(2026-12-05): 형식과 계산만 있다(소스 커밋 `9c25bff`). MATLAB `+sdrp/`의 `Type.m`(TRANSPORT 상수), `packTransport`, `unpackTransport`, `checkTransport`, `udpMaxPktSamples`와 Python `sw/shared/sdrp/sdrp_udp.py`다. 공유 시험 벡터(`packet_vectors.json`의 TRANSPORT 항목)와 `seq` 판정의 표(`sw/shared/sdrp/tests/test_udp.py`)로 PC(MATLAB R2026b, Python 3.12)와 젯슨(Python 3.6.9)에서 단위 시험만 했다(입력은 합성, 기록: [`sdrp-udp/measurements.md`](aidlc/intents/261205-udp-data/construction/sdrp-udp/measurements.md)). SG와 표시기는 아직 TRANSPORT를 쓰지 않으며, UDP로 보내고 받는 동작은 만들지 않았다.
+구현 상태(2026-12-05): 형식과 계산은 소스 커밋 `9c25bff`에 있다. MATLAB `+sdrp/`의 `Type.m`(TRANSPORT 상수), `packTransport`, `unpackTransport`, `checkTransport`, `udpMaxPktSamples`와 Python `sw/shared/sdrp/sdrp_udp.py`다. 공유 시험 벡터(`packet_vectors.json`의 TRANSPORT 항목)와 `seq` 판정의 표(`sw/shared/sdrp/tests/test_udp.py`)로 PC(MATLAB R2026b, Python 3.12)와 젯슨(Python 3.6.9)에서 단위 시험만 했다(입력은 합성, 기록: [`sdrp-udp/measurements.md`](aidlc/intents/261205-udp-data/construction/sdrp-udp/measurements.md)). 젯슨 표시기(`sw/jetson/iq-viewer/`, 작업 단위 `viewer-udp`)는 `--transport udp`나 창의 "전송" 칸으로 UDP를 고르면 CONFIG 뒤에 TRANSPORT를 보내고 DATA를 UDP로 받는다(받는 쪽의 데이터그램 검사, `seq` 판정, 정지 뒤 100 ms). −38이면 그 접속은 TCP로 받고 다음 접속에서 다시 TRANSPORT를 보낸다. 답이 없거나, 그사이 연결이 끊기거나, 맞지 않는 답이 오면 다시 접속해 그 실행 동안 TCP로 받는다. −22, −5면 ACK(CONFIG)의 거부처럼 "설정 거부"로 끝내고 다시 접속하지 않는다. 표시기는 위 목록의 검사에 더해 `payload_len`이 `16 + pkt_samples × 채널 수 × 4`를 넘는 데이터그램도 버린다(TCP 모드의 상한과 같음). 위 "표시기의 검사" 표는 TCP 모드의 처리다. UDP 모드에서는 틀린 데이터그램만 버리고(연결을 끊지 않음), `seq`는 순서 오류가 아니라 잃은 데이터그램·늦게 옴으로 센다. STOP을 보내기 전에 온 ACK(STOP)은 TCP 모드와 같이 처리한다(0이 아니면 형식 오류. 제안 8.5의 ACK(STOP, −5)로 끝내는 보드를 어떻게 다룰지는 `sg-udp`에서 정한다). 시험 상대는 `tests/udp_board.py`다(기록: [`viewer-udp/measurements.md`](aidlc/intents/261205-udp-data/construction/viewer-udp/measurements.md)). SG는 아직 TRANSPORT를 모르므로(위 "길이가 틀린 TRANSPORT"), SG와 표시기 사이는 UDP를 골라도 TCP로 받는다. SG의 UDP 송신은 `sg-udp`에서 만든다.
 
 ### 영향받는 프로그램
 
 - PC 프로그램(MATLAB SG): ICD의 보드 역할을 구현한다.
 - 젯슨 프로그램(표시기): ICD의 PC 역할을 구현한다. 참조 구현의 공통 모듈 `sdrp.py`를 쓴다.
-- UDP 모드(실험 기능): PC 프로그램(MATLAB SG)은 작업 단위 `sg-udp`, 젯슨 프로그램(표시기)은 `viewer-udp`에서 바뀐다. 지금은 두 프로그램의 동작이 바뀌지 않았다. 형식 코드는 MATLAB `+sdrp/`와 `sw/shared/sdrp/sdrp_udp.py`에 있다.
+- UDP 모드(실험 기능): 젯슨 프로그램(표시기)은 작업 단위 `viewer-udp`에서 바뀌었다(UDP를 고를 때만. 기본 TCP의 동작은 그대로). PC 프로그램(MATLAB SG)은 `sg-udp`에서 바뀐다. 형식 코드는 MATLAB `+sdrp/`와 `sw/shared/sdrp/sdrp_udp.py`에 있다.
 - 팀 SDR 프로젝트의 보드 펌웨어와 PC 프로그램: 이 저장소의 작업으로 바뀌는 것이 없다.
 
 ## SG 원격 명령
