@@ -21,15 +21,18 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 | 운영체제 | Windows 11 Pro (빌드 26300) | 2026-12-06, `Get-CimInstance Win32_OperatingSystem` |
 | CPU, 메모리 | Intel Core i7-12650H, 16 GB | 2026-12-06, `Get-CimInstance` |
 | GPU | NVIDIA GeForce RTX 4050 Laptop GPU 6 GB(드라이버 621.47), Intel UHD Graphics | 2026-12-06, `nvidia-smi`, `Win32_VideoController` |
-| MATLAB | R2026b Update 3 (26.2.0.3476561), R2025b도 설치됨. 설치 폴더의 `toolbox`에 nnet(Deep Learning), gpucoder, parallel, hdlcoder, soc, wavelet, textanalytics 등이 있음. `ver`는 실행하지 않음 | 2026-12-06, `VersionInfo.xml`, `toolbox` 폴더 목록 |
+| MATLAB | R2026b Update 3 (26.2.0.3476561), R2025b도 설치됨 | 2026-12-06, `ver`(사용자가 실행) |
+| MATLAB 툴박스 (50개) | 작업용 PC의 39개 중 Radar, Sensor Fusion and Tracking을 뺀 37개. 작업용 PC에 없는 것: MATLAB Compiler, Simulink Compiler, Stateflow, Symbolic Math, Robust Control, Model-Based Calibration, Wireless Network, Simulink Check, Coverage, Design Optimization, Design Verifier, Desktop Real-Time, Fault Analyzer, Real-Time | 2026-12-06, `ver`(사용자가 실행) |
+| MATLAB 지원 패키지 | 없음(`C:\ProgramData\MATLAB\SupportPackages\R2026b` 폴더 없음) | 2026-12-06, `Test-Path` |
+| C/C++ 컴파일러, CUDA Toolkit | Visual Studio Community 2022 있음. CUDA Toolkit은 없음(`CUDA_PATH` 없음) | 2026-12-06, `vswhere`, 환경 변수 |
 | Vivado·Vitis | 없음(`C:\Xilinx`, `C:\AMD` 없음) | 2026-12-06, `Test-Path` |
-| Python | 3.14.4 | 2026-12-06, `python --version` |
+| Python | 3.14.4, numpy 없음 | 2026-12-06, `python --version`, `import numpy` |
 | WSL | Ubuntu 18.04 배포판에 Python 3.6.9, docker-desktop | 2026-12-06, `wsl -l`, `wsl -d Ubuntu-18.04 -- python3 --version` |
 | 젯슨 연결 | 192.168.55.100 주소와 방화벽 규칙("SDRP 5000 (Jetson USB)", NTP)이 없음. 젯슨을 이 PC에 연결하려면 아래 "연결"의 설정을 다시 해야 한다 | 2026-12-06, `Get-NetIPAddress`, `Get-NetFirewallRule` |
 
 ## 작업용 PC(RMS_Digital)
 
-아래 값은 2026-12-04에 확인한 것입니다. 당시 기록에는 "PC"로만 적었고, 2026-12-06에 사용자가 작업용 PC(RMS_Digital)의 값이라고 확인했습니다. 2026-12-05에 이 PC에 MATLAB 툴박스와 지원 패키지를 더 설치했으므로(Deep Learning, Embedded Coder, ADALM-Pluto·NVIDIA Jetson 지원 패키지 등), 아래 툴박스 두 줄은 12-04 기준입니다.
+아래 값은 2026-12-04–05에 확인한 것입니다. 당시 기록에는 "PC"로만 적었고, 2026-12-06에 사용자가 작업용 PC(RMS_Digital)의 값이라고 확인했습니다. MATLAB 줄들은 2026-12-05에 툴박스와 지원 패키지를 더 설치한 뒤의 값입니다.
 
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
