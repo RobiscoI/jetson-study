@@ -30,8 +30,8 @@ P5 FPGA 스트리밍
 ### 참고 자료
 
 - 바탕: ICD v1.1(PR #6, `a3b73d0`), v1.0 `docs/ICD/SDR_ICD_v1.0.xlsx`(`4427561`), Issue #5
-- 읽어 본 코드(main `0e0ad1d`): `sw/board/sdr_server.c`(`recv_command`, 모르는 type에 −ENOSYS), `sw/board/sdr.h`, `vivado_project/sdr/vitis/sdr/src/icd_server.c`(`process_input`, `handle_command`), `icd_protocol.h`
+- 읽어 본 코드(main `0e0ad1d`, 2026-12-06 `aa2e848`에서 다시 확인): `sw/board/sdr_server.c`(`recv_command`, 모르는 type에 −ENOSYS), `sw/board/sdr.h`, `vivado_project/sdr/vitis/sdr/src/icd_server.c`(`process_input`, `handle_command`), `icd_protocol.h`
 - TCP 링 정체 기록: `vivado_project/sdr/vitis/sdr/README.md`의 "Headless 약 101 MB/s에서 ring full이 난 결과와 캐시 변경"
 - 비슷한 사례: [UHD Transport Notes](https://uhd.readthedocs.io/en/latest/page_transport.html) (네트워크 USRP의 UDP 전송과 소켓 버퍼 권장)
 - 제안한 쪽의 확인: 개인 연습 저장소의 Python 모의 보드(TRANSPORT를 모름)에 TRANSPORT를 보내 ACK(−38)을 받고, 이어 TCP로 CONFIG, START, STOP이 정상 진행함을 확인(PC 안, 합성 입력, 팀 보드 아님)
-- 제안한 쪽의 계획: 개인 연습 환경(PC의 MATLAB 가상 보드 → 젯슨 수신기)에서 초안대로 먼저 구현해 보고 결과를 덧붙임
+- 제안한 쪽의 중간 결과: 젯슨 수신기 쪽을 초안대로 구현해 PC의 시험용 송신기로 시험함(초안 14절. 젯슨 Nano에서 1 MS/s 1채널 손실 0, 2 MS/s 2채널은 소켓 버퍼 넘침으로 손실). MATLAB 가상 보드의 UDP 송신은 다음에 구현해 결과를 덧붙임
