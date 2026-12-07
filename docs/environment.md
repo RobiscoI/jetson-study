@@ -107,7 +107,7 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 | 항목 | 내용 |
 | --- | --- |
 | 저장소 | `git clone` 뒤 `main`. 진행 중인 작업은 `docs/aidlc/intents/*/aidlc-state.md`의 "현재 상태"와 "이어서 할 일"부터 읽는다 |
-| 실행 결과 `output/` | git에 없다(`.gitignore`). 기록(`measurements.md`)에는 요약과 위치(`output/run-NNN`)만 있으므로, 원본이 필요하면 작업 PC의 `output/` 폴더를 따로 복사한다(2026-12-06 약 142 MB). 젯슨 측정에 쓴 임시 스크립트의 사본도 그 안에 있다 |
+| 실행 결과 `output/` | git에 없다(`.gitignore`). 기록(`measurements.md`)에는 요약과 위치(`output/run-NNN`)만 있으므로, 원본이 필요하면 작업 PC의 `output/` 폴더를 따로 복사한다(2026-12-06 약 142 MB). 젯슨 측정에 쓴 임시 스크립트의 사본도 그 안에 있다. 다른 PC에서 이어 쓸 스크립트는 작업 기록의 `construction/<단위>/tools/`나 `construction/tools/`에 따로 커밋해 둔다(2026-12-07부터: 작업 261205-board-rx의 `jetson-lan/tools/`, `sg-exe/tools/`, 작업 261205-udp-data의 `construction/tools/`) |
 | Claude Code | 프로젝트 설정(`.claude/`)은 저장소에 있다. MATLAB MCP 서버 등록과 Claude Code의 자동 기억은 PC마다 따로라 옮겨지지 않는다 |
 | MATLAB, Python | 위 "작업용 PC" 표와 같은 판(R2026b Update 1, Python 3.12와 numpy). 표시기의 UDP 시험 보드(`sw/jetson/iq-viewer/tests/udp_board.py`)도 numpy를 쓴다 |
 | 젯슨 연결 | USB 네트워크 어댑터의 주소를 192.168.55.100/24로 고정하고, 그 PC의 SSH 키로 젯슨에 로그인되게 한다(계정·주소는 각자의 SSH 설정에). 젯슨에서 PC의 SG(TCP 5000)에 접속하려면 그 PC에도 방화벽 규칙이 필요하다(관리자 권한, 사용자가 추가) |
