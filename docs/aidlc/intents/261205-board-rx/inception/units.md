@@ -9,10 +9,12 @@
 | --- | --- | --- | --- | --- |
 | `fw-board` | 공통 Python (PC와 젯슨) | 보드 흉내 시험 서버 `fw_board.py`와 바이트만 세는 수신 스크립트 `rx_rate.py`, 단위 시험. PC 안에서(루프백) 1–10 MS/s를 제대로 내는지 확인(D-04) | FR-03, FR-02의 서버 쪽 (ADR-01, ADR-06) | - |
 | `viewer-preset` | 젯슨 프로그램 | 표시기의 `--preset board`. 보드가 거절할 때의 화면 표시를 흉내 서버로 시험(지금 동작이 맞으면 시험만 더함). `board` 프리셋의 대역폭을 정함(D-05) | FR-01, FR-02 (ADR-02) | `fw-board` |
+| `viewer-fault` | 젯슨 프로그램 | (2026-12-07 더함, 23:04 승인) 보드가 장애로 전송을 끝낼 때(`ACK(STOP, −5)`)와 START가 거절될 때의 표시를 고침. `client.py`의 ACK 처리, 요약과 종료 코드, 단위 시험, `docs/interface.md` | FR-02, FR-13 | `fw-board`, `viewer-preset` |
 | `sg-exe` | PC 프로그램 (MATLAB) | 시작 함수 `sg_main.m`, 빌드 스크립트 `build_sg_exe.m`, 실행 인수 해석의 단위 시험. 만든 실행 파일로 창, 접속, 원격 명령을 확인하고 시작 시간과 크기를 잼 | FR-06, FR-07, NFR-04 (ADR-03) | - |
 | `viewer-bundle` | 젯슨 프로그램 | 묶음을 만드는 `make_bundle.py`, 실행 스크립트 `iq-viewer`, 바탕화면 아이콘 스크립트, 묶음의 README와 라이선스 표기. 젯슨의 빈 폴더에 풀어 실행 확인 | FR-08, NFR-05 (ADR-04) | `viewer-preset` |
 | `jetson-lan` | 젯슨 설정, 측정, 문서 | 젯슨 유선 주소와 PC 방화벽 규칙(사용자가 실행, 명령 안내), 유선 수신 확인, USB·랜선 비교 측정, 보드 연결 절차서 `docs/board-hookup.md`, `docs/environment.md` 갱신 | FR-04, FR-05, FR-09, NFR-01–NFR-03, NFR-06 (ADR-05, ADR-06) | `fw-board`, `viewer-preset`, `viewer-bundle` |
 
+- `viewer-fault`는 `viewer-preset` 3.4에서 "따로 작은 작업 단위로 한다"고 남긴 것이다. 사용자가 2026-12-07 22:41에 고치기로 정해 더했다(묶음 B1의 뒤처리. `jetson-lan`의 유선 측정 전에 끝내 새 묶음으로 잰다).
 - 모든 단위에 걸친 것(NFR-07 기록 규칙, `docs/interface.md`의 참고 표, `docs/architecture.md` 반영)은 해당 단위의 구현과 빌드·시험(3.5)에서 다룬다.
 - 보드를 받은 뒤의 요구사항(FR-10–FR-12)은 구현 단위가 아니다. 4.1 보드 적용과 4.2 성능 검증에서 절차서대로 수행한다.
 
