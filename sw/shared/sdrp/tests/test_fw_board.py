@@ -2,6 +2,7 @@
 
 시험 번호 T1-T14는 docs/aidlc/intents/261205-board-rx/construction/fw-board/design.md의 표와 같다.
 T15(명령줄 실행)와 번호 없는 시험(상대가 끊음, 쪼개 보낸 명령, 거듭 보낸 STOP 등)은 구현하면서 더했다.
+D3(--backlog-log)은 jetson-lan 설계의 "유선 측정에 더할 것"에서 더했다(2026-12-07).
 모두 루프백(127.0.0.1)의 빈 포트를 쓴다. 합성 입력이고, 팀 보드에서 확인한 것이 아니다.
 
 실행(저장소 최상위에서):  python -m unittest discover -s sw/shared/sdrp/tests -v
@@ -499,6 +500,92 @@ class TestPaced(Case):
         self.assertGreaterEqual(first_arrival, 0.020)      # 첫 블록(25.6 ms)이 차기 전에는 나오지 않는다
         self.assertFalse(info["ring_would_overflow"])
         self.assertEqual(pc.seq_errors, [])
+
+
+    def test_d3_backlog_log_is_off_by_default(self):
+        """D3(jetson-lan): --backlog-log를 주지 않으면 FW_BACKLOG 줄이 없다."""
+        pc = self.pc()
+        pc.config()
+        pc.start()
+        begin = time.perf_counter()
+        while time.perf_counter() - begin < 0.5:
+            pc.data()
+        pc.send(sdrp.T_STOP)
+        pc.next_ack()
+        self.board.summaries()
+        self.assertNotIn("FW_BACKLOG", self.board.err.getvalue())
+
+
+def backlog_lines(text):
+    """FW_BACKLOG 줄을 dict 목록으로. 값이 "-"면 None."""
+    rows = []
+    for line in text.splitlines():
+        if line.startswith("FW_BACKLOG "):
+            fields = dict(item.split("=", 1) for item in line[len("FW_BACKLOG "):].split())
+            rows.append({key: (None if value == "-" else float(value)) for key, value in fields.items()})
+    return rows
+
+
+class TestBacklogLog(Case):
+    """D3(작업 261205-board-rx jetson-lan "유선 측정에 더할 것"): 전송 중 정해 둔 간격마다 밀린 양을 적는다."""
+    OPTIONS = {"backlog_log": 0.2}
+
+    def test_d3_backlog_log_lines(self):
+        pc = self.pc()
+        pc.config()
+        pc.start()
+        begin = time.perf_counter()
+        while time.perf_counter() - begin < 1.1:
+            pc.data()
+        pc.send(sdrp.T_STOP)
+        pc.next_ack()
+        info = self.board.summaries()[0]
+        rows = backlog_lines(self.board.err.getvalue())
+        # 1.1초 남짓 동안 0.2초마다: 약 5줄. 깨어나는 시각의 흔들림을 감안해 4-7줄.
+        self.assertGreaterEqual(len(rows), 4, self.board.err.getvalue())
+        self.assertLessEqual(len(rows), 7, self.board.err.getvalue())
+        payload = 4096 * 4
+        # 줄은 0.2초 칸마다 그 칸이 지난 뒤 처음 깨어날 때 나온다. 평균 간격이 0.2초 가까이인지만 본다.
+        self.assertAlmostEqual((rows[-1]["t_s"] - rows[0]["t_s"]) / (len(rows) - 1), 0.2, delta=0.05)
+        self.assertGreaterEqual(rows[0]["t_s"], 0.2)
+        for before, after in zip(rows, rows[1:]):
+            self.assertGreater(after["t_s"], before["t_s"])
+            self.assertLess(after["t_s"] - before["t_s"], 0.5)
+            self.assertAlmostEqual(after["perf_s"] - before["perf_s"], after["t_s"] - before["t_s"], delta=0.002)
+            self.assertGreaterEqual(after["data_messages"], before["data_messages"])
+        for row in rows:
+            self.assertEqual(row["sent_bytes"], row["data_messages"] * payload)
+            # 만든 양은 샘플률대로 흐른 양(2.56 MS/s x 4바이트 x t_s)과 같다.
+            self.assertAlmostEqual(row["produced_bytes"], 2560000 * 4 * row["t_s"], delta=2560000 * 4 * 0.002)
+            self.assertEqual(row["backlog_bytes"], row["produced_bytes"] - row["sent_bytes"])
+            # 받는 쪽이 따라오면 밀린 양은 DMA 블록(256 KiB) 하나와 조금 남짓이다. 넉넉히 블록 4개 미만.
+            self.assertGreaterEqual(row["backlog_bytes"], 0)
+            self.assertLess(row["backlog_bytes"], 4 * fw_board.BLOCK_BYTES)
+            self.assertGreaterEqual(row["outq_bytes"], 0)
+        self.assertLessEqual(max(row["backlog_bytes"] for row in rows), info["max_backlog_bytes"])
+
+    def test_d3_backlog_log_counts_unsent_queue(self):
+        """받는 쪽이 읽지 않으면 밀린 양과(소켓 버퍼가 찬 뒤) 보내지 못한 줄이 는다."""
+        pc = self.pc()
+        pc.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+        pc.config()
+        pc.start()
+        time.sleep(2.5)                     # 읽지 않는다: 10 MB/s x 2.5초는 양쪽 소켓 버퍼보다 크다
+        rows = backlog_lines(self.board.err.getvalue())
+        self.assertGreaterEqual(len(rows), 8)
+        last = rows[-1]
+        self.assertGreater(last["outq_bytes"], 0)
+        self.assertGreater(last["backlog_bytes"], 4 * fw_board.BLOCK_BYTES)
+        self.assertGreater(last["backlog_bytes"], rows[0]["backlog_bytes"])
+
+
+class TestBacklogLogOption(unittest.TestCase):
+    def test_d3_negative_interval_is_rejected(self):
+        for value in ("-1", "0.001", "nan"):     # 음수, 너무 짧은 간격(0.01초 미만), 숫자가 아님
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as caught:
+                    fw_board.main(["--backlog-log", value])
+            self.assertEqual(caught.exception.code, 2, value)
 
 
 class TestUnpaced(Case):

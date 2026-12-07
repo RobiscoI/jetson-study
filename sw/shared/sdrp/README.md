@@ -57,6 +57,7 @@ python -m unittest discover -s sw/shared/sdrp/tests -v       # 저장소 최상�
 | `--fail-start N` | 0 | 처음 N번의 START에 −5로 답함 |
 | `--fault-after N` | 0 | DATA를 N개 보낸 뒤 ACK(STOP, −5)로 끝냄 |
 | `--once` | 끔 | 첫 접속이 끝나면 프로그램을 끝냄 |
+| `--backlog-log 초` | 0(끔) | 전송 중 그 간격마다 표준 오류에 `FW_BACKLOG` 한 줄: 시작부터 지난 시간 `t_s`, 이 프로세스의 `perf_s`(`time.perf_counter()`)와 `time_s`(`time.time()`), 샘플률대로 흐른 양 `produced_bytes`, DATA로 만든 양 `sent_bytes`(헤더 제외), 그 차이 `backlog_bytes`(요약의 `max_backlog_bytes`와 같은 기준), 아직 소켓에 넘기지 못한 양 `outq_bytes`, `data_messages`. `--no-pace`면 `produced_bytes`와 `backlog_bytes`는 `-`. 간격은 0.01초 이상. 펌웨어 콘솔에는 없는 줄이다(작업 261205-board-rx `jetson-lan`의 D3) |
 
 참조 모의 보드(`board_sim.py`)와 다른 점:
 
@@ -85,7 +86,7 @@ python -m unittest discover -s sw/shared/sdrp/tests -v       # 저장소 최상�
 
 출력:
 
-- 표준 오류: 펌웨어 콘솔과 같은 이름의 줄(`ICD_LISTEN`, `ICD_CONNECT`, `ICD_CONFIG … status=`, `ICD_START`, `ICD_STOP`, `ICD_FAULT`, `ICD_PROTOCOL_ERROR`, `ICD_REPLACE_IDLE_CLIENT`). `FW_BOARD`로 시작하는 줄은 이 서버만의 것입니다.
+- 표준 오류: 펌웨어 콘솔과 같은 이름의 줄(`ICD_LISTEN`, `ICD_CONNECT`, `ICD_CONFIG … status=`, `ICD_START`, `ICD_STOP`, `ICD_FAULT`, `ICD_PROTOCOL_ERROR`, `ICD_REPLACE_IDLE_CLIENT`). `FW_BOARD`, `FW_BACKLOG`로 시작하는 줄은 이 서버만의 것입니다.
 - 표준 출력: 전송이 끝날 때마다 `FWBOARD {…}`(JSON) 한 줄. `rx_rate.py`는 1초마다와 끝날 때 `RXRATE {…}` 한 줄.
 - `rx_rate.py`가 끝나는 값: 0 정상, 2 보드가 거절함(옵션이 ICD의 칸에 들어가지 않을 때도 2이고 접속하지 않음), 3 접속이나 형식 오류(`--idle-timeout` 동안 아무것도 오지 않은 것 포함), 4 보드가 장애로 끝냄.
 

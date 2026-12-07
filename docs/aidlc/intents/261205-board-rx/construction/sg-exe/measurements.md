@@ -160,3 +160,17 @@
 ## 사용자 확인 (2026-12-07 23:04, RTX 노트북의 세션)
 
 "승인 때 확인할 것" 1–4는 권장안대로 확인됨(E5까지 3.4를 열어 둠, 빌드 스크립트의 확인으로 대응, 설계와 달라진 것 1–5, 로그 파일을 남기지 않음). 5번(창을 눌러 보기)은 사용자의 일로 남음. 3.4의 승인은 E5 뒤에 요청한다.
+
+## RTX 노트북에서 다시 빌드 (2026-12-07 23:44–23:47, E5 준비)
+
+2026-12-07 23:33 사용자 지시("새벽 6시까지 권장안으로 자동진행해줘")로 진행했다. 다른 창(261205-udp-data)에 알리고 답을 받은 뒤 빌드했다.
+
+| 항목 | 값 |
+| --- | --- |
+| 명령 | `matlab -batch "cd sw/host/matlab-sg; build_sg_exe"`(새로 띄운 MATLAB, 종료 코드 0). 23:44:57–23:47:04, `BuildSeconds` 88.96 |
+| 소스 | 커밋 `5f4eeea`(다른 창이 23:42에 만든 커밋), `dirty: false`. 기록한 빌드(`87737b0`)와 견주면 `sw/host/matlab-sg/`에서 바뀐 파일은 `README.md`와 `build_sg_exe.m`뿐이다(`git diff --stat 87737b0 5f4eeea`. SG 코드는 같음) |
+| 도구 | MATLAB 26.2.0.3476561 (R2026b) Update 3, MATLAB Compiler 26.2. RTX 노트북(Windows 11 Pro 10.0.26300) |
+| 결과 | `build/sg-exe/sg.exe` 1,542,878바이트, SHA-256 `7749c6c8186ed2df4afd30441ec495135a375a4f33c17c1c689b58b0c4ee78c8`. 필요한 런타임 구성 10개에 Signal Processing Toolbox, Communications Toolbox가 들어 있음(빌드 스크립트의 확인 통과). 기록: `output/run-095/sgexe/`(`build.log`, `BUILD-INFO.txt`, `buildresult.json`) |
+| 런타임 | 이 노트북에는 `C:\Program Files\MATLAB\R2026b\runtime\win64`이 있으나 시스템·사용자 PATH에 없다(23:48 확인). 작업용 PC와 다르다(발견한 것 4). E5에서는 띄우는 셸의 PATH에만 그 폴더를 앞에 넣어 실행한다(설정은 바꾸지 않음) |
+
+- E1–E4, E6, E7은 이 빌드로 다시 하지 않았다. E5(젯슨 표시기)는 PC가 한가해진 뒤 한다(같은 시각 노트북 CPU를 다른 프로젝트의 작업이 평균 46–53 % 써서, 다른 창이 같은 부하에서 SG가 샘플을 건너뛰는 것을 봄).

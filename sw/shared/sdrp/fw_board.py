@@ -51,6 +51,8 @@ Python 3.6 문법과 표준 라이브러리, sdrp.py만 쓴다. Windows PC(3.12)
       RX2는 진폭 절반, 주파수 -fs/8. 주기가 16샘플이라 어떤 pkt_samples에서도 위상이 이어진다.
 
 전송이 끝날 때마다 표준 출력에 "FWBOARD {...}"(JSON) 한 줄을 낸다.
+--backlog-log <초>를 주면 전송 중 그 간격마다 표준 오류에 "FW_BACKLOG ..." 한 줄을 낸다(이 서버만의 기록.
+펌웨어 콘솔에는 없음. 작업 261205-board-rx jetson-lan의 D3). 기본은 끔이고 보내는 바이트는 그대로다.
 """
 import argparse
 import collections
@@ -96,6 +98,7 @@ class Options(object):
         self.fail_start = 0
         self.fault_after = 0
         self.once = False
+        self.backlog_log = 0.0       # 0보다 크면 전송 중 이 간격(초)마다 FW_BACKLOG 줄을 낸다
         for name, value in values.items():
             if not hasattr(self, name):
                 raise TypeError("모르는 옵션: {}".format(name))
@@ -156,6 +159,7 @@ class Stream(object):
         self.max_backlog = 0
         self.begin = time.perf_counter()
         self.cpu_begin = time.process_time()
+        self.next_log = None                               # --backlog-log: 다음 줄을 낼 perf_counter 시각
 
     def produced(self, now):
         """지금까지 '수신된' 바이트 수(샘플률대로 흐른 양)."""
@@ -439,6 +443,39 @@ class Board(object):
                 self._drop(reset=True, end="stalled")
         if self.stream is not None:
             self._pump()
+        if self.stream is not None and self.options.backlog_log > 0:
+            self._log_backlog()
+
+    def _log_backlog(self):
+        """--backlog-log: 정해 둔 간격마다 이 전송에서 만든 양과 보낸 양을 한 줄로 적는다.
+
+        produced_bytes: 샘플률대로 흐른 IQ 바이트(펌웨어라면 DMA가 링에 쓴 양). --no-pace면 "-".
+        sent_bytes: DATA로 만든 IQ 바이트(헤더 제외. 요약의 max_backlog_bytes와 같은 기준).
+        backlog_bytes: produced - sent. 요약의 max_backlog_bytes가 보는 값이다. --no-pace면 "-".
+        outq_bytes: 만들었으나 아직 운영체제 소켓에 넘기지 못한 바이트(헤더 포함). 받는 쪽이 느리면 는다.
+        운영체제 소켓 버퍼와 길에 든 양은 어느 값에도 잡히지 않는다.
+        perf_s는 이 프로세스의 time.perf_counter(), time_s는 time.time()이다(다른 기록과 맞춰 보려고).
+        """
+        stream = self.stream
+        period = self.options.backlog_log
+        now = time.perf_counter()
+        if stream.next_log is None:
+            stream.next_log = stream.begin + period
+        if now < stream.next_log:
+            return
+        # 다음 칸: now 뒤의 첫 칸. 늦게 깨어났으면 놓친 칸은 건너뛴다(줄 하나만 낸다).
+        stream.next_log = stream.begin + (math.floor((now - stream.begin) / period) + 1) * period
+        sent_bytes = stream.sent * stream.payload_bytes
+        outq_bytes = sum(len(chunk) for chunk in self.outq) - self.out_offset
+        if stream.paced:
+            produced = stream.produced(now)
+            produced_text, backlog_text = str(produced), str(produced - sent_bytes)
+        else:
+            produced_text = backlog_text = "-"
+        self.log("FW_BACKLOG t_s={:.3f} perf_s={:.6f} time_s={:.3f} produced_bytes={} sent_bytes={} "
+                 "backlog_bytes={} outq_bytes={} data_messages={}".format(
+                     now - stream.begin, now, time.time(), produced_text, sent_bytes, backlog_text, outq_bytes,
+                     stream.sent))
 
     def close(self):
         self._drop(reset=False, end="server_closed", final=False)
@@ -471,13 +508,18 @@ def main(argv=None):
     parser.add_argument("--fail-start", type=int, default=0, help="처음 N번의 START에 -5로 답한다")
     parser.add_argument("--fault-after", type=int, default=0, help="DATA를 N개 보낸 뒤 ACK(STOP, -5)로 끝낸다")
     parser.add_argument("--once", action="store_true", help="첫 접속이 끝나면 프로그램을 끝낸다")
+    parser.add_argument("--backlog-log", type=float, default=0.0, metavar="SECONDS",
+                        help="전송 중 이 간격(초, 0.01 이상)마다 FW_BACKLOG 줄(만든 양, 보낸 양, 밀린 양)을 표준 오류로 낸다. 0이면 끔")
     args = parser.parse_args(argv)
     if not 1 <= args.amp <= 2047:
         parser.error("--amp는 1-2047")
     if args.block_bytes < 1:
         parser.error("--block-bytes는 1 이상")
+    if args.backlog_log != 0 and not args.backlog_log >= 0.01:
+        parser.error("--backlog-log는 0(끔) 또는 0.01 이상")
     options = Options(no_pace=args.no_pace, block_bytes=args.block_bytes, amp=args.amp, limits=args.limits,
-                      fail_start=args.fail_start, fault_after=args.fault_after, once=args.once)
+                      fail_start=args.fail_start, fault_after=args.fault_after, once=args.once,
+                      backlog_log=args.backlog_log)
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     if sys.platform == "win32":
         # Windows의 SO_REUSEADDR는 같은 포트를 두 프로그램이 함께 열게 한다. 그 반대인 독점 옵션을 쓴다.
