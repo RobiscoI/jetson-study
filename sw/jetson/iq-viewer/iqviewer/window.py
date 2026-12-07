@@ -329,14 +329,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.c_spec = spec.plot(pen=pg.mkPen("y"))
         self.plots[view.SPECTRUM] = spec
 
-        # 워터폴(FR-35): 0번 줄(가장 최근)이 맨 위. 가로축은 스펙트럼과 같은 RF 주파수이고 함께 움직인다.
+        # 워터폴(FR-35): 0번 줄(가장 최근)이 맨 위. 가로축은 스펙트럼과 같은 RF 주파수이고, 둘 다 켜져 있으면
+        # 함께 움직인다(가로축 연결은 _relayout에서).
         fall = pg.PlotWidget(axisItems={"bottom": RfAxis(lambda: self.settings.fc_hz)})
         fall.setLabel("bottom", "RF 주파수 (MHz)")
         fall.setLabel("left", "지난 갱신 (회)")
         fall.getAxis("left").setWidth(LEFT_AXIS_WIDTH)
         fall.invertY(True)
         fall.setYRange(0, view.WATERFALL_ROWS, padding=0)
-        fall.setXLink(spec.getViewBox())
         self.wf_image = pg.ImageItem(axisOrder="row-major")
         self.wf_image.setLookupTable(waterfall_lut())
         self.wf_image.setLevels(self.wf_levels)
@@ -408,8 +408,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plots[view.HISTOGRAM].setXRange(-fs * 1.05, fs * 1.05, padding=0)
         self.plots[view.TIME].setYRange(-fs, fs, padding=0.02)
         half = self.settings.fs_hz / 2.0
-        self.plots[view.SPECTRUM].setXRange(-half, half, padding=0)
+        # 워터폴, 스펙트럼 순으로 정한다. 둘이 이어져 있으면 마지막에 정한 스펙트럼의 범위를 워터폴이 따른다
+        # (거꾸로 하면 워터폴의 범위가 스펙트럼으로 되돌아가 화면 위치로 맞춰진다. 작업 261205-board-rx viewer-axis).
         self.plots[view.WATERFALL].setXRange(-half, half, padding=0)
+        self.plots[view.SPECTRUM].setXRange(-half, half, padding=0)
 
     def _set_constellation_range(self, mode):
         limit = CONSTELLATION_RANGE[mode]
@@ -426,6 +428,11 @@ class MainWindow(QtWidgets.QMainWindow):
         for name, row, col, rowspan, colspan in view.layout_positions(visible):
             self.grid.addWidget(self.plots[name], row, col, rowspan, colspan)
             self.plots[name].show()
+        # 워터폴의 가로축은 스펙트럼과 워터폴이 둘 다 켜져 있을 때만 스펙트럼에 잇는다(작업 261205-board-rx
+        # viewer-axis). pyqtgraph 0.10의 연결은 범위가 바뀔 때 두 ViewBox의 화면 위치와 폭으로 상대 범위를 맞춘다.
+        # 숨은 그래프는 격자에 놓인 적이 없으면 최상위 창의 기본 크기로 남아, 켜진 쪽의 범위를 늘이고 밀었다(run-099).
+        both = self.graphs.enabled[view.SPECTRUM] and self.graphs.enabled[view.WATERFALL]
+        self.plots[view.WATERFALL].setXLink(self.plots[view.SPECTRUM].getViewBox() if both else None)
 
     # ---- 조작 -----------------------------------------------------------------------
 

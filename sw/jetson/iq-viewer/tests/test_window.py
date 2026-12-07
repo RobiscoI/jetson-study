@@ -483,6 +483,68 @@ class WindowSmokeTest(unittest.TestCase):
                     expected = ["{:.{}f}".format((915000000 + v) / 1e6, decimals) for v in values]
                     self.assertEqual(strings, expected, (name, fs, spacing))
 
+    # ---- 가로축과 숨은 그래프(작업 261205-board-rx viewer-axis X1–X4) ----------------------------------------
+    # 고치기 전: pyqtgraph 0.10의 가로축 연결(워터폴 → 스펙트럼)은 범위가 바뀔 때 두 ViewBox의 화면 위치와 폭으로
+    # 상대 범위를 맞춘다. 워터폴을 끄면 워터폴이 격자에 놓이지 않아 최상위 창의 기본 크기로 남고, [시작]의
+    # _apply_scale()이 스펙트럼 범위를 늘이고 밀었다(젯슨 :0에서 sg 1 MS/s가 914.83–917.50 MHz, run-099).
+
+    def x_range(self, win, name):
+        return [round(v) for v in win.plots[name].getViewBox().viewRange()[0]]
+
+    def started(self, argv):
+        """창을 띄우고(이벤트 처리) [시작]해 가짜 보드가 설정을 받아들인 상태로 만든다."""
+        win = self.make(argv)
+        win.timer.stop()
+        win.show()
+        settle(self.app)
+        win.on_start()
+        win.refresh()
+        settle(self.app)
+        return win
+
+    def test_x1_spectrum_axis_with_waterfall_off(self):
+        # X1: 기본 그래프(워터폴 끔)로 띄우고 [시작]하면 스펙트럼 가로축이 중심 ±fs/2다. sg와 board 프리셋 둘.
+        for preset, fs in (("sg", 1000000), ("board", 2560000)):
+            win = self.started(["--preset", preset])
+            self.assertFalse(win.graphs.enabled[view.WATERFALL])
+            self.assertEqual(win.settings.fs_hz, fs)
+            self.assertEqual(self.x_range(win, view.SPECTRUM), [-fs // 2, fs // 2], preset)
+
+    def test_x2_waterfall_on_follows_spectrum(self):
+        # X2: X1 뒤에 워터폴을 켜면 두 그래프 모두 ±fs/2이고, 스펙트럼 범위를 바꾸면 워터폴이 따라온다(FR-35).
+        win = self.started(["--preset", "sg"])
+        win.checks[view.WATERFALL].setChecked(True)
+        settle(self.app)
+        for name in (view.SPECTRUM, view.WATERFALL):
+            self.assertEqual(self.x_range(win, name), [-500000, 500000], name)
+        win.plots[view.SPECTRUM].setXRange(-100000, 200000, padding=0)
+        settle(self.app)
+        self.assertEqual(self.x_range(win, view.SPECTRUM), [-100000, 200000])
+        self.assertEqual(self.x_range(win, view.WATERFALL), [-100000, 200000])
+
+    def test_x3_waterfall_on_then_off(self):
+        # X3: 워터폴을 켰다 끈 뒤 축을 다시 맞추면 스펙트럼이 ±fs/2다. 스펙트럼을 움직여도 숨은 워터폴에 끌리지 않는다.
+        win = self.started(["--preset", "sg"])
+        win.checks[view.WATERFALL].setChecked(True)
+        settle(self.app)
+        win.checks[view.WATERFALL].setChecked(False)
+        settle(self.app)
+        win._apply_scale()
+        settle(self.app)
+        self.assertEqual(self.x_range(win, view.SPECTRUM), [-500000, 500000])
+        win.resize(win.width() - 200, win.height())
+        settle(self.app)
+        self.assertEqual(self.x_range(win, view.SPECTRUM), [-500000, 500000])
+
+    def test_x4_waterfall_only(self):
+        # X4: 스펙트럼을 끄고 워터폴만 켠 채 [시작]하면 워터폴이 ±fs/2이고, 창 크기를 바꿔도 그대로다
+        # (고치기 전에는 숨은 스펙트럼의 기본 크기에 맞춰 범위가 바뀔 수 있었다).
+        win = self.started(["--preset", "sg", "--graphs", "waterfall"])
+        self.assertEqual(self.x_range(win, view.WATERFALL), [-500000, 500000])
+        win.resize(win.width() - 200, win.height())
+        settle(self.app)
+        self.assertEqual(self.x_range(win, view.WATERFALL), [-500000, 500000])
+
     def test_window_fits_jetson_screen(self):
         # 결함 8: 그래프 6개를 모두 켜도 창의 최소 높이가 젯슨 화면의 사용 영역(높이 1054)에서 창 테두리(31)를 뺀
         # 1023 이하다(고치기 전 1489). 처음 창 크기는 이 화면의 사용 영역에 맞춘다(offscreen의 화면은 젯슨과 다르다).
