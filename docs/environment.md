@@ -62,7 +62,7 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 | Python | 3.6.9, numpy 1.13.3, scipy 0.19.1, matplotlib 2.1.1, PyQt5 5.10.1(QtOpenGL 없음) | 2026-12-03, SSH로 `import` 시험 |
 | 없는 것 | `pip3`, pyzmq, `/usr/bin/time`, `python3-pyqt4`, `python3-pyside`, 블루투스. 인터넷은 평소에는 없음(아래 "연결"의 유선 랜) | 2026-12-03, 2026-12-04 |
 | pyqtgraph | 시스템에는 없음. 0.10.0을 `~/jetson-study/vendor/python3-pyqtgraph/`에 풀어 둠(설치 아님). PyQt5 5.10.1에서 동작 확인. 이 방법으로 쓰기로 정함(ADR-06의 개정) | 2026-12-04 |
-| 포트(사양) | USB 3.0 Type-A 1개, USB 2.0 Type-A 2개, USB 2.0 Micro-B 1개(장치 모드. PC와의 USB 네트워크가 이 포트라 USB 2.0, 480 Mb/s가 상한), 전원은 USB-C, 유선 랜은 기가비트. **사양 문서에서 읽은 것이고 젯슨에서 확인하지 않았다**(젯슨이 오면 `lsusb -t`, `cat /sys/class/udc/*/current_speed`, `ethtool eth0`로 본다). 잰 값: USB 네트워크로 받기만 했을 때 약 33 MB/s(작업 261205-board-rx `jetson-lan`의 U1), 유선은 공용망에 꽂았을 때 링크 100 Mb/s(아래 "연결"의 유선 랜. 상대 장비에 따라 달라짐) | 2026-12-07, NVIDIA Jetson Nano 2GB Developer Kit 사용자 안내서와 판매처 사양 |
+| 포트(사양) | USB 3.0 Type-A 1개, USB 2.0 Type-A 2개, USB 2.0 Micro-B 1개(장치 모드. PC와의 USB 네트워크가 이 포트라 USB 2.0, 480 Mb/s가 상한), 전원은 USB-C, 유선 랜은 기가비트. **USB 쪽은 사양 문서에서 읽은 것이고 젯슨에서 확인하지 않았다**(젯슨이 오면 `lsusb -t`, `cat /sys/class/udc/*/current_speed`로 본다). 잰 값: USB 네트워크로 받기만 했을 때 약 33 MB/s(작업 261205-board-rx `jetson-lan`의 U1), 유선 링크는 공용망에 꽂았을 때 100 Mb/s(2026-12-04, 아래 "연결"의 유선 랜), PC의 USB 유선 랜 어댑터(기가비트)에 꽂았을 때 1000 Mb/s(2026-12-06, 작업 261205-board-rx `inception/reverse-engineering.md`). 상대 장비에 따라 달라지므로 보드와 이었을 때 다시 본다 | 2026-12-07, NVIDIA Jetson Nano 2GB Developer Kit 사용자 안내서와 판매처 사양 |
 | 수신 처리량 | 젯슨 안(127.0.0.1)에서 Python 수신 스레드가 초당 176 MB를 받음. USB 연결을 거친 값이 아님 | 2026-12-04, `stream-skeleton`의 `measurements.md` |
 | 설치된 도구 | `iperf3`, `iperf`, `nc` | 2026-12-03 |
 | 화면 | HDMI 데스크톱 세션(`:0`)에 로그인돼 있음. 5분 뒤 화면이 꺼지는 설정 | 2026-12-03, `who`, `gsettings` |
