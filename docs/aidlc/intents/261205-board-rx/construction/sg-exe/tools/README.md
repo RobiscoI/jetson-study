@@ -33,6 +33,8 @@ python docs/aidlc/intents/261205-board-rx/construction/sg-exe/tools/extra_check.
 스크립트 없이 합니다(`../design.md`의 E5: 표시기 스펙트럼에 CW 톤이 보이고 끊김 0).
 
 1. `/jetson-preflight`. PC의 USB 네트워크 어댑터 주소가 192.168.55.100인지, 방화벽이 젯슨에서 오는 TCP 5000을 받는지 봅니다(가정 S-02: 지금의 규칙이 `sg.exe`라는 새 프로그램에도 통하는지, Windows가 허용을 묻는 창을 띄우는지를 적습니다. 관리자 권한이 필요한 일은 사용자가 합니다).
+   - 작업용 PC에서는 MATLAB의 SG가 192.168.55.100에 소켓을 처음 묶을 때 Windows 방화벽 확인 창이 떴고, 창이 열린 동안 접속이 끊긴 적이 있습니다(작업 261205-udp-data `sg-udp/measurements.md`의 "G 첫 시도"). `sg.exe`를 처음 띄울 때도 뜰 수 있으므로, 판정하지 않는 준비 실행을 한 번 먼저 하고 그때 본 것을 적습니다.
+   - 실행 번호는 노트북의 `output/`이 비어 있어도 run-094부터 씁니다(젯슨의 `~/jetson-study/output/` 목록과도 겹치지 않는지 봅니다).
 2. PC: `build\sg-exe\sg.exe 192.168.55.100`(터미널에서). 창에서 RF 출력을 켭니다(CW, 기본 설정).
 3. 젯슨: 묶음의 표시기를 SG용 값으로 띄웁니다(묶음의 `./iq-viewer <주소>`는 보드 조건이라 2.56 MS/s를 요청합니다. SG에는 프리셋 없이 띄웁니다).
 
