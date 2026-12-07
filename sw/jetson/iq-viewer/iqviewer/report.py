@@ -62,6 +62,7 @@ def summarize(args, client, elapsed, extra=None):
         summary.update(_udp_summary({}, None, getattr(args, "transport", "tcp").upper()))
         summary.update(process_usage())
         summary.update(extra or {})
+        summary.update(_start_options(args, getattr(args, "bw", None)))
         return summary
     stats = client.stats()
     config = client.config
@@ -85,7 +86,14 @@ def summarize(args, client, elapsed, extra=None):
                                      "level_dbfs": round(tone[1], 2)})
     summary.update(process_usage())
     summary.update(extra or {})
+    summary.update(_start_options(args, config.get("bw_hz")))
     return summary
+
+
+def _start_options(args, bw_hz):
+    """요약에 넣는 실행 조건: --preset, 대역폭(마지막으로 보낸 값), 톤 크기를 계산한 0 dBFS 기준(--full-scale)."""
+    return {"preset": getattr(args, "preset", "-"), "bw_hz": bw_hz,
+            "full_scale": getattr(args, "full_scale", None)}
 
 
 def process_usage():

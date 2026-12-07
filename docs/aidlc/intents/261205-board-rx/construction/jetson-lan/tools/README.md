@@ -1,0 +1,54 @@
+# jetson-lan 측정 도구
+
+`jetson-lan` 3.4의 "가"(USB 네트워크, 2026-12-07 새벽, `output/run-073`)에서 쓴 스크립트의 사본입니다. "나"(유선)에서 같은 스크립트를 주소만 바꿔 씁니다(설계: 길마다 같은 스크립트, 같은 묶음, 같은 서버).
+**제품 코드가 아니고** SDR 저장소로 옮기지 않습니다. 다른 PC에서도 받아 쓸 수 있게 여기에 둡니다(`output/`은 커밋하지 않으므로).
+
+- 젯슨에서 도는 것은 bash와 Python 3.6.9, 젯슨에 있는 것만 씁니다(`tegrastats`, `top`, `xscreensaver-command`. `sudo` 없음).
+- SSH 대상 이름과 계정은 적지 않고 `<젯슨>`으로 씁니다. 주소는 `<PC 주소>`로 씁니다(USB 네트워크면 192.168.55.100, 유선이면 PC의 유선 주소).
+- 파일은 `run-073`에서 쓴 그대로입니다. 여기에 넣은 뒤에는 다시 실행해 보지 않았습니다.
+
+| 파일 | 어디서 | 하는 일 |
+| --- | --- | --- |
+| `env.sh` | 젯슨 | 다른 스크립트가 읽는 위치: 묶음 `~/iq-viewer-test/d/iq-viewer-1885e3e`, 저장소 사본 `~/iq-viewer-test/src`, 결과 폴더(이 스크립트들이 있는 폴더). **묶음을 다시 만들었으면 여기와 `header.sh`의 묶음 이름을 고칩니다** |
+| `header.sh <PC 주소>` | 젯슨 | 환경 기록: 시스템, Python과 패키지 판, 전원 모드, 묶음의 해시와 `--verify`, `rx_rate.py`의 해시, 소켓 버퍼, `ip route get`, 화면 보호기, 화면, 메모리 |
+| `rx.sh <이름> <초> <PC 주소> [rx_rate 옵션…]` | 젯슨 | 받기만 한 번(`rx_rate.py`). U1, L1 |
+| `measure.sh <이름> <초> gui\|nogui <PC 주소> [표시기 옵션…]` | 젯슨 | 묶음의 표시기를 한 번 돌리고 자원을 기록(메모리, 스왑, 온도, `tegrastats`, `procmon.tsv`, `top` 한 번, 창 그림). 시작 전에 화면 보호기를 깨움. U2n, U3, L2n, L3 |
+| `seq_u2.sh <PC 주소> <초> <fs> [fs…]` | 젯슨 | 한 샘플률을 4번(첫 번은 통계에서 뺌) 창으로. U2, L2 |
+| `procmon.py <pid> <간격 초> <출력 파일>` | 젯슨 | 프로세스의 CPU 시간과 RSS를 1초마다 적음(`measure.sh`, `rx.sh`가 부름) |
+| `jstats2.py <젯슨 결과 폴더>` | PC | 가져온 결과로 U2·U2n·U3의 표를 냄(받은 샘플률, 늦은 정도, CPU, 메모리, 온도) |
+
+## 쓰는 순서
+
+1. `/jetson-preflight`. 젯슨 데스크톱에 로그인돼 있어야 창이 뜹니다.
+2. 젯슨의 준비(`run-073` 때 만든 것이 남아 있으면 그대로 씁니다):
+   - `~/iq-viewer-test/d/iq-viewer-1885e3e.tar.gz`: 표시기 묶음(`sw/jetson/iq-viewer/README.md`의 "묶음으로 쓰기"로 만듦).
+   - `~/iq-viewer-test/src/`: 저장소의 `sw/shared/sdrp`가 들어 있는 사본(`rx_rate.py`를 씀).
+   - 결과 폴더 `~/jetson-study/output/run-NNN/`에 이 폴더의 스크립트를 `scp`로 옮깁니다(번호는 상태 파일의 "다음 단계").
+3. PC에서 보드 흉내 서버를 띄웁니다(받는 주소는 젯슨이 접속할 PC의 주소):
+
+   ```bash
+   python -u sw/shared/sdrp/fw_board.py --bind <PC 주소> --port 5000                 # 2.56·5·10 MS/s, 창 없는 실행, 10분
+   python -u sw/shared/sdrp/fw_board.py --bind <PC 주소> --port 5000 --limits icd    # 1 MS/s 단계(펌웨어 범위는 2.56 MS/s 미만을 거절)
+   python -u sw/shared/sdrp/fw_board.py --bind <PC 주소> --port 5000 --no-pace       # 최대 처리량(받기만)
+   ```
+
+4. 젯슨에서(결과 폴더 안):
+
+   ```bash
+   bash header.sh <PC 주소>
+   for i in 0 1 2 3 4 5; do bash rx.sh l1-rx-$i 10 <PC 주소> --fs 2560000 --quiet; sleep 3; done   # L1 (서버 --no-pace)
+   bash seq_u2.sh <PC 주소> 60 1000000                                                              # L2 1 MS/s (서버 --limits icd)
+   bash seq_u2.sh <PC 주소> 60 2560000 5000000 10000000                                             # L2 나머지
+   bash measure.sh l2n-10000000 60 nogui <PC 주소> --fs 10000000 --bw 2000000                       # L2n (밀린 단계만)
+   bash measure.sh l3 600 gui <PC 주소> --fs 2560000 --bw 2000000 --graphs spectrum,waterfall       # L3 (10분)
+   ```
+
+   - 유선이면 그 앞에 `ip route get <PC 주소>`가 `eth0`을 가리키는지 봅니다(`header.sh`가 `net.txt`에 남깁니다).
+   - 실행 이름은 `run-073`에서 `u1-rx-N`, `u2-<fs>-gui-N`이었습니다. `seq_u2.sh`는 이름을 `u2-…`로 붙이므로 유선 결과는 폴더(실행 번호)로 구분합니다.
+5. 결과를 PC로 가져와(`scp -r`) `python jstats2.py output/run-NNN/jetson`으로 표를 냅니다. `output/run-NNN/commit.txt`에 커밋을 남깁니다.
+
+## 알아 둘 것
+
+- 값은 3번의 중앙값(최소–최대)으로 적었습니다(첫 번 제외). 표의 뜻과 판정 기준은 `../design.md`와 `../measurements.md`에 있습니다.
+- USB 쪽 10분 실행의 "늦은 정도가 늘어남"은 원인을 가르지 못했습니다(`../measurements.md` "발견한 것" 1). 유선 측정 때 함께 볼 것이 거기에 적혀 있습니다.
+- 사용자가 먼저 해야 하는 일(젯슨 `sudo nmcli`, PC 방화벽 규칙, 랜선)은 `../design.md`와 `docs/board-hookup.md`에 있습니다.

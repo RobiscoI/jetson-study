@@ -696,9 +696,190 @@ classdef tSgApp < matlab.uitest.TestCase
             client = tc.connectScpi(app);
             tc.verifyEqual(tc.scpiQuery(client, "*IDN?"), "jetson-study,MATLAB SG,0,1.0");
         end
+
+        %% UDP DATA (sg-udp 설계 3.3 A1–A4와 3.4에서 더한 A5, 팀 ICD 확장 제안의 실험 기능)
+        function udpAllowedButtonLocksWhileConnected(tc)
+            % A1 (FR-02, A-02): "UDP 허용"은 기본 끔. 단추로 켜고 끄며 가상 보드에 넘어간다. 연결이 있는 동안 단추가
+            % 흐리고 바꿀 수 없으며(SgApp:busy), 끊기면 풀린다.
+            [app, c] = tc.openApp();
+            tc.verifyFalse(app.UdpAllowed);
+            tc.verifyFalse(app.Board.UdpAllowed);
+            tc.verifyFalse(c.UdpAllowed.Value);
+            tc.verifyEqual(string(c.UdpAllowed.Text), "끔");
+            tc.press(c.UdpAllowed);
+            tc.verifyTrue(app.UdpAllowed);
+            tc.verifyTrue(app.Board.UdpAllowed);
+            tc.verifyEqual(string(c.UdpAllowed.Text), "켬");
+            tc.verifyTrue(app.statusSnapshot().UdpAllowed);
+
+            raw = tc.connectRaw(app);
+            tc.verifyTrue(tc.waitUntil(@() c.UdpAllowed.Enable == matlab.lang.OnOffSwitchState.off, 2), "연결 중에는 흐림");
+            tc.verifyError(@() tc.assignUdpAllowed(app, false), "SgApp:busy");
+            tc.verifyTrue(app.UdpAllowed, "연결 중에는 그대로");
+            tc.verifyTrue(app.Board.UdpAllowed);
+            tc.verifyTrue(c.UdpAllowed.Value);
+
+            raw.close();
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().State == "대기", 3));
+            tc.verifyEqual(c.UdpAllowed.Enable, matlab.lang.OnOffSwitchState.on, "끊기면 풀림");
+            tc.press(c.UdpAllowed);
+            tc.verifyFalse(app.UdpAllowed);
+            tc.verifyFalse(app.Board.UdpAllowed);
+            tc.verifyEqual(string(c.UdpAllowed.Text), "끔");
+            notes = join(app.statusSnapshot().Notes, newline);
+            tc.verifySubstring(notes, "UDP 허용: 켬");
+            tc.verifySubstring(notes, "UDP 허용: 끔");
+        end
+
+        function transportAndUdpRows(tc)
+            % A2 (FR-03): "전송 방식"과 "UDP 송신" 줄이 새 연결("TCP"), TRANSPORT(UDP) 뒤 START("UDP → 주소:포트",
+            % 데이터그램이 늚), 건너뜀이 생긴 때(시험이 MATLAB을 0.5초 붙잡음, 주황), TRANSPORT(TCP) 뒤("TCP")에 각각
+            % 2초 안에 바뀐다.
+            [app, c] = tc.openApp("UdpAllowed", true);
+            rx = UdpReceiver();
+            tc.addTeardown(@() rx.close());
+            raw = tc.connectRaw(app);
+            s = app.statusSnapshot();
+            tc.verifyEqual([s.DataPath, s.DataPathText, s.UdpText, s.UdpSkipText], ["tcp", "TCP", "-", ""]);
+            tc.verifyTrue(isnan(s.UdpDatagrams) && isnan(s.UdpSkipped), "UDP가 아니면 수는 NaN");
+            tc.verifyTrue(tc.waitUntil(@() string(c.DataPath.Text) == "TCP", 2), "화면: " + string(c.DataPath.Text));
+
+            raw.sendCommand(sdrp.Type.Transport, 0, sdrp.packTransport(1, rx.Port));
+            tc.verifyRawAck(raw, 0, sdrp.Type.Transport);
+            raw.sendCommand(sdrp.Type.Config, 1, tc.udpConfigPayload());
+            tc.verifyRawAck(raw, 1, sdrp.Type.Config);
+            raw.sendCommand(sdrp.Type.Start, 2, typecast(uint32(0), 'uint8'));
+            tc.verifyRawAck(raw, 2, sdrp.Type.Start);
+            path = "UDP → 127.0.0.1:" + rx.Port;
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().UdpDatagrams > 0, 2), "UDP로 보냄");
+            s = app.statusSnapshot();
+            tc.verifyEqual([s.DataPath, s.DataPathText], ["udp", path]);
+            tc.verifyEqual(s.UdpText, "데이터그램 " + sgapp.formatCount(s.UdpDatagrams) + "개");
+            tc.verifyTrue(startsWith(s.UdpSkipText, "건너뜀 "));
+            first = s.UdpDatagrams;
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().UdpDatagrams > first, 2), "데이터그램이 늚");
+            tc.verifyTrue(tc.waitUntil(@() string(c.DataPath.Text) == path, 2), "화면: " + string(c.DataPath.Text));
+            tc.verifyTrue(tc.waitUntil(@() startsWith(string(c.UdpSent.Text), "데이터그램 "), 2), ...
+                "화면: " + string(c.UdpSent.Text));
+
+            % .NET 호출 하나로 MATLAB을 0.5초 붙잡는다(그동안 두 timer 모두 돌지 못함) -> 밀림 0.2초 초과 -> 건너뜀
+            skipped = app.statusSnapshot().UdpSkipped;
+            System.Threading.Thread.Sleep(int32(500));
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().UdpSkipped > skipped, 2), "건너뜀이 생김");
+            s = app.statusSnapshot();
+            tc.verifyEqual(s.UdpSkipText, "건너뜀 " + sgapp.formatCount(s.UdpSkipped) + " 샘플");
+            tc.verifyTrue(tc.waitUntil(@() isequal(c.UdpSkipped.FontColor, [0.85 0.45 0.00]), 2), "건너뛰면 주황");
+            tc.verifyTrue(tc.waitUntil(@() startsWith(string(c.UdpSkipped.Text), "건너뜀 "), 2));
+
+            raw.sendCommand(sdrp.Type.Stop, 3, uint8([]));
+            tc.verifyRawAck(raw, 3, sdrp.Type.Stop);
+            raw.sendCommand(sdrp.Type.Transport, 4, sdrp.packTransport(0, 0));
+            tc.verifyRawAck(raw, 4, sdrp.Type.Transport);
+            s = app.statusSnapshot();
+            tc.verifyEqual([s.DataPath, s.DataPathText, s.UdpText, s.UdpSkipText], ["tcp", "TCP", "-", ""]);
+            tc.verifyTrue(tc.waitUntil(@() string(c.DataPath.Text) == "TCP" && string(c.UdpSent.Text) == "-", 2), ...
+                "화면: " + string(c.DataPath.Text) + " / " + string(c.UdpSent.Text));
+            raw.sendCommand(sdrp.Type.Start, 5, typecast(uint32(3), 'uint8'));
+            tc.verifyRawAck(raw, 5, sdrp.Type.Start);
+            got = tc.collect(raw, 0.5);
+            tc.verifyEqual([got.type], [repmat(double(sdrp.Type.Data), 1, 3), double(sdrp.Type.Ack)], ...
+                "TRANSPORT(TCP) 뒤 DATA는 TCP로 옴");
+        end
+
+        function udpTimerRunsOnlyWhileUdp(tc)
+            % A3 (ADR-04): 두 번째 timer(SgAppUdp)는 UDP로 전송하는 동안만 돌고(TCP 전송 중에는 돌지 않음), close() 뒤에는
+            % 남지 않는다.
+            tc.assumeEmpty(timerfindall("Name", "SgAppUdp"), "다른 SgApp의 두 번째 timer가 남아 있음");
+            [app, ~] = tc.openApp("UdpAllowed", true);
+            t = timerfindall("Name", "SgAppUdp");
+            tc.assertNumElements(t, 1);
+            tc.verifyEqual(string(t.Running), "off", "연결 없음");
+            tc.verifyEqual(t.Period, 0.005);
+            rx = UdpReceiver();
+            tc.addTeardown(@() rx.close());
+            raw = tc.connectRaw(app);
+            raw.sendCommand(sdrp.Type.Transport, 0, sdrp.packTransport(1, rx.Port));
+            tc.verifyRawAck(raw, 0, sdrp.Type.Transport);
+            raw.sendCommand(sdrp.Type.Config, 1, tc.udpConfigPayload());
+            tc.verifyRawAck(raw, 1, sdrp.Type.Config);
+            tc.verifyEqual(string(t.Running), "off", "UDP를 골랐지만 전송 전");
+            raw.sendCommand(sdrp.Type.Start, 2, typecast(uint32(0), 'uint8'));
+            tc.verifyRawAck(raw, 2, sdrp.Type.Start);
+            tc.verifyTrue(tc.waitUntil(@() string(t.Running) == "on", 2), "UDP로 전송 중에는 돎");
+            tc.verifyTrue(tc.waitUntil(@() numel(app.UdpTickDurations) >= 5, 2), "pump()를 부름");
+            raw.sendCommand(sdrp.Type.Stop, 3, uint8([]));
+            tc.verifyRawAck(raw, 3, sdrp.Type.Stop);
+            tc.verifyTrue(tc.waitUntil(@() string(t.Running) == "off", 2), "STOP 뒤 멈춤");
+            n = numel(app.UdpTickDurations);
+            pause(0.3);
+            tc.verifyEqual(numel(app.UdpTickDurations), n, "멈춘 동안 pump()를 부르지 않음");
+
+            raw.sendCommand(sdrp.Type.Transport, 4, sdrp.packTransport(0, 0));
+            tc.verifyRawAck(raw, 4, sdrp.Type.Transport);
+            raw.sendCommand(sdrp.Type.Start, 5, typecast(uint32(0), 'uint8'));
+            tc.verifyRawAck(raw, 5, sdrp.Type.Start);
+            pause(0.3);
+            tc.verifyEqual(app.Board.State, "streaming");
+            tc.verifyEqual(string(t.Running), "off", "TCP로 전송 중에는 돌지 않음");
+            app.close();
+            tc.verifyEmpty(timerfindall("Name", "SgAppUdp"), "close() 뒤 남지 않음");
+            tc.verifyEmpty(timerfindall("Name", "SgApp"));
+        end
+
+        function statusEveryFollowsDataPath(tc)
+            % A5 (구현 질문 Q2): UDP로 전송하는 동안은 상태 칸을 1초마다(UdpStatusEvery), TCP로 전송하는 동안은 0.25초마다
+            % (StatusEvery) 다시 쓴다. 3초 동안 "스트림 시간" 칸이 바뀐 횟수로 본다. -batch의 거친 timer에서도 가르도록
+            % 기준은 넉넉히 둔다(UDP 1–5번, TCP 6번 이상. 1초면 약 3번, 0.25초면 약 12번).
+            tc.verifyEqual([SgApp.StatusEvery, SgApp.UdpStatusEvery], [5 20]);
+            [app, c] = tc.openApp("UdpAllowed", true);
+            rx = UdpReceiver();
+            tc.addTeardown(@() rx.close());
+            raw = tc.connectRaw(app);
+            raw.sendCommand(sdrp.Type.Transport, 0, sdrp.packTransport(1, rx.Port));
+            tc.verifyRawAck(raw, 0, sdrp.Type.Transport);
+            raw.sendCommand(sdrp.Type.Config, 1, tc.udpConfigPayload());
+            tc.verifyRawAck(raw, 1, sdrp.Type.Config);
+            raw.sendCommand(sdrp.Type.Start, 2, typecast(uint32(0), 'uint8'));
+            tc.verifyRawAck(raw, 2, sdrp.Type.Start);
+            tc.assertTrue(tc.waitUntil(@() startsWith(string(c.DataPath.Text), "UDP"), 2), "화면: " + string(c.DataPath.Text));
+            udp = tc.countTextChanges(c.StreamTime, 3);
+            raw.sendCommand(sdrp.Type.Stop, 3, uint8([]));
+            tc.verifyRawAck(raw, 3, sdrp.Type.Stop);
+            raw.sendCommand(sdrp.Type.Transport, 4, sdrp.packTransport(0, 0));
+            tc.verifyRawAck(raw, 4, sdrp.Type.Transport);
+            raw.sendCommand(sdrp.Type.Start, 5, typecast(uint32(0), 'uint8'));
+            tc.verifyRawAck(raw, 5, sdrp.Type.Start);
+            tcp = tc.countTextChanges(c.StreamTime, 3);
+            tc.log(matlab.unittest.Verbosity.Terse, sprintf("A5: 3초 동안 바뀐 횟수 UDP %d, TCP %d", udp, tcp));
+            tc.verifyGreaterThanOrEqual(udp, 1, "UDP로 전송하는 동안에도 다시 씀");
+            tc.verifyLessThanOrEqual(udp, 5, "UDP로 전송하는 동안은 1초마다");
+            tc.verifyGreaterThanOrEqual(tcp, 6, "TCP로 전송하는 동안은 0.25초마다");
+        end
+
+        function udpAllowedSurvivesReopen(tc)
+            % A4 (FR-02): SgApp(UdpAllowed=true)가 가상 보드에 넘어가고 다시 연 보드에도 넘어간다. 끄면 다음 보드도 끔.
+            [app, c] = tc.openApp("UdpAllowed", true);
+            tc.verifyTrue(app.UdpAllowed);
+            tc.verifyTrue(app.Board.UdpAllowed);
+            tc.verifyTrue(c.UdpAllowed.Value);
+            tc.verifyEqual(string(c.UdpAllowed.Text), "켬");
+            tc.verifyTrue(app.reopen("127.0.0.1", tc.freePort(app.Port)));
+            tc.verifyTrue(app.Board.UdpAllowed, "다시 연 보드");
+            app.UdpAllowed = false;
+            tc.verifyFalse(app.Board.UdpAllowed);
+            tc.verifyFalse(c.UdpAllowed.Value);
+            tc.verifyEqual(string(c.UdpAllowed.Text), "끔");
+            tc.verifyTrue(app.reopen("127.0.0.1", tc.freePort(app.Port)));
+            tc.verifyFalse(app.Board.UdpAllowed, "끈 뒤 다시 연 보드");
+        end
     end
 
     methods (Access = private)
+        function assignUdpAllowed(~, app, value)
+            % verifyError에 넘기려고(속성 대입은 함수 핸들 안에 쓸 수 없음)
+            app.UdpAllowed = value;
+        end
+
         function [app, c] = openApp(tc, varargin)
             % 5100–5199에서 빈 포트를 골라 SgApp을 띄운다. 시험이 끝나면 닫는다. 원격 명령은 인수(ScpiPort)로 주지 않으면
             % 끈다(ScpiPort 0: 5025를 잡지 않게).
@@ -841,6 +1022,21 @@ classdef tSgApp < matlab.uitest.TestCase
             tc.assertFail("5100–5199에서 빈 포트를 찾지 못함");
         end
 
+        function n = countTextChanges(~, label, seconds)
+            % seconds초 동안 20 ms마다 칸의 글자를 읽어 바뀐 횟수를 센다(pause 동안 timer가 돈다).
+            last = string(label.Text);
+            n = 0;
+            began = tic;
+            while toc(began) < seconds
+                pause(0.02);
+                now = string(label.Text);
+                if now ~= last
+                    n = n + 1;
+                    last = now;
+                end
+            end
+        end
+
         function ok = waitUntil(~, condition, timeout)
             % 조건이 맞을 때까지 기다린다(pause 동안 timer가 돈다).
             began = tic;
@@ -922,6 +1118,13 @@ classdef tSgApp < matlab.uitest.TestCase
             payload = [typecast(uint64(915000000), 'uint8'), typecast(uint32(250000), 'uint8'), ...
                 typecast(uint32(200000), 'uint8'), uint8(1), uint8(0), typecast(int16(0), 'uint8'), ...
                 typecast(uint32(1000), 'uint8')];
+        end
+
+        function payload = udpConfigPayload()
+            % configPayload와 같되 패킷 360 샘플(UDP 1채널의 한도, sdrp.udpMaxPktSamples)
+            payload = [typecast(uint64(915000000), 'uint8'), typecast(uint32(250000), 'uint8'), ...
+                typecast(uint32(200000), 'uint8'), uint8(1), uint8(0), typecast(int16(0), 'uint8'), ...
+                typecast(uint32(360), 'uint8')];
         end
 
         function text = configLabels(c)

@@ -4,6 +4,7 @@
 칸의 처음 값이 되고, --start를 주면 창이 뜨자마자 시작한다(주지 않으면 [시작]을 기다린다).
 --no-gui를 주면 창 없이 바로 받기 시작하고 통계를 1초마다 출력한다.
 --transport udp(실험 기능, 팀 ICD 확장 제안)를 주면 DATA를 UDP로 받는다. 명령은 늘 TCP다.
+--preset board를 주면 주소, 샘플률, 대역폭, 0 dBFS 기준의 기본값이 보드에 맞는 값이 된다(PRESETS).
 """
 import argparse
 import json
@@ -14,23 +15,42 @@ from . import client as icd
 from . import report
 from . import view
 
+# --preset이 정하는 기본값. 옵션(--host, --fs, --bw, --full-scale)을 따로 주면 그 값이 쓰인다.
+# sg: PC의 SG(가상 보드). 이 표시기가 처음부터 쓰던 기본값.
+# board: 팀 7020-SDR 보드. 주소는 팀 문서의 보드 주소, 샘플률은 팀 펌웨어 소스가 받는 가장 낮은 값,
+#   0 dBFS 기준은 12비트 샘플(−2048…2047)이라는 가정이다. 보드에서 확인한 값이 아니다(작업 261205-board-rx ADR-02).
+PRESET_NAMES = ("sg", "board")
+PRESETS = {
+    "sg": dict(host="192.168.55.100", fs=1000000, bw=1000000, full_scale=32767.0),
+    "board": dict(host="192.168.10.2", fs=2560000, bw=2000000, full_scale=2048.0),
+}
+
+
+def _preset_help(key, text):
+    def show(value):
+        return "{:g}".format(value) if isinstance(value, float) else str(value)   # 32767.0 -> 32767
+    return "{}. 기본: {}".format(text, ", ".join("{} {}".format(name, show(PRESETS[name][key]))
+                                              for name in PRESET_NAMES))
+
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(prog="python3 -m iqviewer", description="SDR ICD v1.0 IQ 표시기")
-    p.add_argument("--host", default="192.168.55.100", help="보드(가상 보드)의 주소")
+    p.add_argument("--preset", choices=PRESET_NAMES, default="sg",
+                   help="주소, 샘플률, 대역폭, 0 dBFS 기준의 기본값 묶음. sg: PC의 SG, board: 7020-SDR 보드")
+    p.add_argument("--host", default=None, help=_preset_help("host", "보드(가상 보드)의 주소"))
     p.add_argument("--port", type=int, default=5000)
     p.add_argument("--transport", choices=icd.TRANSPORTS, default="tcp",
                    help="DATA를 받는 방법. udp는 실험 기능(팀에 제안한 ICD 확장). 명령과 ACK는 늘 TCP")
     p.add_argument("--fc", type=int, default=915000000, help="중심 주파수(Hz)")
-    p.add_argument("--fs", type=int, default=1000000, help="샘플률(Hz)")
-    p.add_argument("--bw", type=int, default=1000000, help="RF 대역폭(Hz)")
+    p.add_argument("--fs", type=int, default=None, help=_preset_help("fs", "샘플률(Hz)"))
+    p.add_argument("--bw", type=int, default=None, help=_preset_help("bw", "RF 대역폭(Hz)"))
     p.add_argument("--ch-mask", type=int, default=1, choices=(1, 2, 3), help="1=RX1, 2=RX2, 3=둘 다")
     p.add_argument("--show-ch", type=int, default=None, choices=(1, 2), help="그릴 채널(1=RX1, 2=RX2). 기본은 받는 첫 채널")
     p.add_argument("--gain-mode", type=int, default=0, choices=(0, 1, 2))
     p.add_argument("--gain-db", type=int, default=0)
     p.add_argument("--pkt-samples", type=int, default=None,
                    help="DATA 하나의 채널당 샘플 수. 기본: TCP 4096, UDP 한도(1채널 360, 2채널 180)")
-    p.add_argument("--full-scale", type=float, default=32767.0, help="0 dBFS로 볼 int16 값")
+    p.add_argument("--full-scale", type=float, default=None, help=_preset_help("full_scale", "0 dBFS로 볼 int16 값"))
     p.add_argument("--nfft", "--fft", dest="nfft", type=int, default=4096,
                    help="FFT 크기(2의 거듭제곱). 창의 목록은 1024, 2048, 4096")
     p.add_argument("--navg", type=int, default=8, help="스펙트럼 평균 횟수")
@@ -49,6 +69,9 @@ def parse_args(argv=None):
     p.add_argument("--duration", type=float, default=0.0, help="이 시간(초) 뒤에 끝낸다. 0이면 끌 때까지")
     p.add_argument("--screenshot", default="", help="창을 닫을 때 화면을 이 파일(PNG)로 저장한다")
     args = p.parse_args(argv)
+    for key, value in PRESETS[args.preset].items():      # 따로 주지 않은 옵션만 프리셋의 값으로 채운다
+        if getattr(args, key) is None:
+            setattr(args, key, value)
     args.pkt_samples_given = args.pkt_samples is not None
     if args.pkt_samples is None:
         args.pkt_samples = 4096 if args.transport == "tcp" else icd.udp_pkt_limit(args.ch_mask)

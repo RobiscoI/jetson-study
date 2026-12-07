@@ -28,6 +28,22 @@ classdef tCwToneSource < matlab.unittest.TestCase
             end
         end
 
+        function skipMatchesContinuous(tc)
+            % skip(n) 뒤의 출력은 그 n개도 만들었을 때와 같다(위상은 샘플 번호로 계산). 가상 보드의 UDP 모드 건너뜀,
+            % 작업 261205 sg-udp 구현 질문 Q3 A.
+            for offset = [100000, 123457]
+                src = CwToneSource(tc.Fc + offset, -10);
+                src.reset(tc.Fc, tc.Fs);
+                whole = src.step(10000);
+                src.reset(tc.Fc, tc.Fs);
+                head = src.step(1000);
+                src.skip(7777);
+                tail = src.step(1223);
+                tc.verifyEqual(src.NextSample, 10000);
+                tc.verifyEqual([head; tail], whole([1:1000, 8778:10000], :), sprintf('offset %d', offset));
+            end
+        end
+
         function largeSampleIndex(tc)
             % 샘플 번호가 2^32를 넘어도 맞다. 기준은 64비트 정수 연산으로 따로 계산한다.
             level = -6;

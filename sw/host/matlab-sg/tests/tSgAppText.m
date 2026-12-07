@@ -238,5 +238,30 @@ classdef tSgAppText < matlab.unittest.TestCase
         function unknownWaveform(tc)
             tc.verifyError(@() sgapp.enabledFields("pulse"), "MATLAB:validators:mustBeMember");
         end
+
+        %% 전송 방식과 UDP 송신 (sg-udp 설계 3.3 X1–X3, FR-03)
+        function transportWithoutConnection(tc)
+            % X1: 연결 없음
+            [path, sent, skipped] = sgapp.transportText("");
+            tc.verifyEqual([path, sent, skipped], ["-", "-", ""]);
+        end
+
+        function transportTcp(tc)
+            % X2: TCP(새 연결, TRANSPORT(TCP) 뒤). UDP 송신 줄은 "-"(수를 주어도 쓰지 않음)
+            [path, sent, skipped] = sgapp.transportText("tcp");
+            tc.verifyEqual([path, sent, skipped], ["TCP", "-", ""]);
+            [path, sent, skipped] = sgapp.transportText("tcp", Datagrams=5, Skipped=360);
+            tc.verifyEqual([path, sent, skipped], ["TCP", "-", ""]);
+        end
+
+        function transportUdpAndSkips(tc)
+            % X3: UDP와 건너뜀(세 자리마다 쉼표), 모르는 전송 방식
+            [path, sent, skipped] = sgapp.transportText("udp", Target="127.0.0.1:6000", Datagrams=1234, Skipped=0);
+            tc.verifyEqual([path, sent, skipped], ["UDP → 127.0.0.1:6000", "데이터그램 1,234개", "건너뜀 0 샘플"]);
+            [path, sent, skipped] = sgapp.transportText("udp", Target="192.168.55.1:51234", Datagrams=0, ...
+                Skipped=1234567);
+            tc.verifyEqual([path, sent, skipped], ["UDP → 192.168.55.1:51234", "데이터그램 0개", "건너뜀 1,234,567 샘플"]);
+            tc.verifyError(@() sgapp.transportText("quic"), "SgApp:dataPath");
+        end
     end
 end

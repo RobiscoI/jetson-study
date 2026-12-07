@@ -13,6 +13,8 @@ classdef tSignalSource < matlab.unittest.TestCase
         % sps, 롤오프
         shaping = struct('sps2_r010', {{2, 0.1}}, 'sps8_r035', {{8, 0.35}}, 'sps100_r100', {{100, 1.0}})
         waveform = {"cw", "bpsk", "qpsk", "8psk", "16qam", "64qam", "am", "fm", "noise", "qpsk+noise"}
+        % 잡음이 없는 신호(skip 뒤의 값이 샘플 번호로 정해짐)
+        deterministic = {"cw", "bpsk", "qpsk", "8psk", "16qam", "64qam", "am", "fm"}
     end
 
     methods (TestClassSetup)
@@ -334,6 +336,42 @@ classdef tSignalSource < matlab.unittest.TestCase
             tc.verifyEqual(src.Status.Sps, 4);
         end
 
+        function skipMatchesContinuous(tc, deterministic)
+            % 작업 261205 sg-udp 구현 질문 Q3 A: skip(n) 뒤의 출력이 그 n개도 만들었을 때의 같은 번호의 출력과 같다(차이 1
+            % 이하, blocksJoinWithoutGap과 같은 기준). 위치·AM·FM은 샘플 번호로, 디지털 변조(sps 8)는 심볼 시점과 데이터가
+            % 같아야 한다. 잡음은 건너뛰지 않으므로 잡음 없는 신호만 본다. 각 줄은 [만든 수, 건너뛴 수, 그 뒤 만든 수]:
+            % 처음 만들기 전에 건너뜀, 심볼 하나보다 짧게, RRC 길이(160샘플)보다 길게, 0. 건너뛴 수는 톤 주기(10샘플)와
+            % 심볼 길이(8샘플)의 배수가 아니다(배수면 번호를 옮기지 않아도 같은 값이 나올 수 있음).
+            plans = [0, 1237, 1000; 1000, 3, 1000; 1000, 5003, 1000; 777, 0, 500];
+            for p = plans.'
+                src = tc.makeWaveform(deterministic, 0);
+                head = src.step(p(1));
+                src.skip(p(2));
+                tail = src.step(p(3));
+                ref = tc.makeWaveform(deterministic, 0);
+                whole = ref.step(sum(p));
+                label = sprintf('%s, 만든 %d, 건너뜀 %d', deterministic, p(1), p(2));
+                tc.verifyEqual(src.NextSample, sum(p), label);
+                tc.verifyLessThanOrEqual(tSignalSource.gap(head, whole(1:p(1), :)), 1, label);
+                tc.verifyLessThanOrEqual(tSignalSource.gap(tail, whole(p(1) + p(2) + 1:end, :)), 1, label);
+                tc.verifyGreaterThan(max(abs(double(tail(:)))), 0, label);
+            end
+        end
+
+        function skipManySymbols(tc)
+            % 건너뛴 심볼이 2^20개를 넘으면 DigitalModulator.skip이 난수를 나눠 뽑는다. 그래도 그 뒤 데이터가 건너뛰지
+            % 않았을 때와 같다(QPSK, sps 2, 약 105만 심볼).
+            n = [500, 2^21 + 1235, 2000];
+            src = tc.make("digital", SymbolRate = 500000);
+            head = src.step(n(1));
+            src.skip(n(2));
+            tail = src.step(n(3));
+            ref = tc.make("digital", SymbolRate = 500000);
+            whole = ref.step(sum(n));
+            tc.verifyLessThanOrEqual(tSignalSource.gap(head, whole(1:n(1), :)), 1);
+            tc.verifyLessThanOrEqual(tSignalSource.gap(tail, whole(n(1) + n(2) + 1:end, :)), 1);
+        end
+
         function startRepeatsSameData(tc)
             % A-15: reset(START)마다 같은 씨앗으로 같은 출력. 씨앗이 다르면 다르다.
             src = tc.makeWaveform("qpsk+noise", 0);
@@ -391,6 +429,12 @@ classdef tSignalSource < matlab.unittest.TestCase
     end
 
     methods (Static, Access = private)
+        function g = gap(a, b)
+            % 두 int16 I/Q 블록의 가장 큰 차이(크기가 다르면 오류). 비어 있으면 0.
+            assert(isequal(size(a), size(b)), "tSignalSource:size", "크기가 다름");
+            g = max([0; abs(double(a(:)) - double(b(:)))]);
+        end
+
         function x = toComplex(iq)
             x = complex(double(iq(:, 1)), double(iq(:, 2)));
         end

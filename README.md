@@ -16,7 +16,7 @@ PC(Windows, MATLAB)와 Jetson Nano 2GB로 무선 신호처리를 연습하는 �
 | `sw/host/` | PC에서 실행하는 프로그램 |
 | `sw/jetson/` | 젯슨에서 실행하는 프로그램 |
 | `sw/shared/` | PC와 젯슨이 함께 쓰는 시험 벡터 |
-| `docs/` | [구성](docs/architecture.md), [인터페이스](docs/interface.md), [환경](docs/environment.md), 참고 자료 |
+| `docs/` | [구성](docs/architecture.md), [인터페이스](docs/interface.md), [환경](docs/environment.md), [보드 연결 절차서](docs/board-hookup.md), 참고 자료 |
 | `docs/aidlc/` | 작업 절차(AI-DLC), 규칙, 템플릿, 작업 기록 |
 | `.claude/` | AI 도우미용 명령, 스킬, 보조 에이전트, 훅 |
 

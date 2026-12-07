@@ -56,6 +56,7 @@ sh run_viewer.sh --start --graphs spectrum,waterfall,constellation,eye,histogram
 sh run_viewer.sh --start --duration 30 --screenshot out.png   # 30초 뒤 창을 닫으며 화면을 저장 (측정용)
 sh run_viewer.sh --no-gui --duration 30            # 창 없이 바로 받기 시작해 30초 뒤 요약을 출력 (측정용)
 sh run_viewer.sh --start --transport udp           # DATA를 UDP로 받음(실험 기능). 블록은 한도 360(2채널 180)
+sh run_viewer.sh --preset board --start            # 7020-SDR 보드의 조건으로 시작(아래 "보드에 붙이기")
 ```
 
 ### 화면
@@ -80,13 +81,14 @@ sh run_viewer.sh --start --transport udp           # DATA를 UDP로 받음(실�
 
 | 옵션 | 기본값 | 내용 |
 | --- | --- | --- |
-| `--host`, `--port` | 192.168.55.100, 5000 | 보드의 주소(창에서는 처음 값) |
+| `--preset` | sg | 주소, 샘플률, 대역폭, 0 dBFS 기준의 기본값 묶음. `sg`(PC의 SG)와 `board`(7020-SDR 보드). 아래 "보드에 붙이기" |
+| `--host`, `--port` | 192.168.55.100(`board`: 192.168.10.2), 5000 | 보드의 주소(창에서는 처음 값) |
 | `--transport` | tcp | DATA를 받는 방법(tcp, udp). udp는 실험 기능이고 명령과 ACK는 늘 TCP(아래 "UDP 모드") |
-| `--fc`, `--fs`, `--bw` | 915000000, 1000000, 1000000 | 중심 주파수, 샘플률, 대역폭(Hz) |
+| `--fc`, `--fs`, `--bw` | 915000000, 1000000, 1000000 (`board`: 샘플률 2560000, 대역폭 2000000) | 중심 주파수, 샘플률, 대역폭(Hz) |
 | `--ch-mask`, `--show-ch` | 1, 받는 첫 채널 | 받을 채널(1, 2, 3)과 그릴 채널(1, 2) |
 | `--gain-mode`, `--gain-db` | 0, 0 | 보드에 그대로 전달 |
 | `--pkt-samples` | TCP 4096, UDP 한도 | DATA 하나의 채널당 샘플 수. UDP에서는 1채널 360, 2채널 180 이하(넘으면 옵션 오류) |
-| `--full-scale` | 32767 | 0 dBFS로 볼 int16 값 |
+| `--full-scale` | 32767 (`board`: 2048) | 0 dBFS로 볼 int16 값 |
 | `--nfft`(`--fft`), `--navg` | 4096, 8 | FFT 크기와 평균 횟수(1–32) |
 | `--time-samples` | 2048 | 시간 파형의 샘플 수(256–16384) |
 | `--graphs` | spectrum,constellation,histogram | 처음에 켤 그래프(쉼표로 구분): spectrum, waterfall, constellation, eye, histogram, time. 빈 값이면 모두 끔 |
@@ -96,7 +98,7 @@ sh run_viewer.sh --start --transport udp           # DATA를 UDP로 받음(실�
 | `--quiet` | 끔 | 창에서 상태 줄을 출력하지 않음 |
 | `--no-gui`, `--duration`, `--screenshot` | 끔, 0, 없음 | 측정과 기록용. `--no-gui`는 옵션의 설정으로 바로 시작 |
 
-`SUMMARY`에는 받은 샘플 수, 손실, 순서 오류, 미확인 구간, 형식 오류, 톤의 위치와 크기, CPU 시간, 가장 컸던 메모리, 창에서는 초당 그린 횟수(첫 1초를 뺀 1초 구간들의 중앙값, 5·95번째 백분위수, 최솟값), 켜진 그래프, 신호 정보, 워터폴 색 범위, 전송 방식과 UDP의 셈(`transport_req`, `transport`, `transport_note`, `udp_port`, `udp_rcvbuf_req`, `udp_rcvbuf`, `udp_lost`, `udp_late`, `udp_skipped`, `udp_after_stop`, `udp_last_error`), 실시간보다 늦은 정도(`late_count`, `late_median_ms`, `late_p95_ms`, `late_max_ms`, `late_below`, `late_above`)가 들어 있습니다. 수신 설정은 마지막으로 보낸 값입니다. 셈은 정지하기 바로 전의 값이고, `final_state`, `stopped_cleanly`, `udp_after_stop`만 정지한 뒤의 값입니다.
+`SUMMARY`에는 실행 조건(`preset`, `bw_hz`, 톤 크기를 계산한 0 dBFS 기준 `full_scale`), 받은 샘플 수, 손실, 순서 오류, 미확인 구간, 형식 오류, 톤의 위치와 크기, CPU 시간, 가장 컸던 메모리, 창에서는 초당 그린 횟수(첫 1초를 뺀 1초 구간들의 중앙값, 5·95번째 백분위수, 최솟값), 켜진 그래프, 신호 정보, 워터폴 색 범위, 전송 방식과 UDP의 셈(`transport_req`, `transport`, `transport_note`, `udp_port`, `udp_rcvbuf_req`, `udp_rcvbuf`, `udp_lost`, `udp_late`, `udp_skipped`, `udp_after_stop`, `udp_last_error`), 실시간보다 늦은 정도(`late_count`, `late_median_ms`, `late_p95_ms`, `late_max_ms`, `late_below`, `late_above`)가 들어 있습니다. 수신 설정은 마지막으로 보낸 값입니다. 셈은 정지하기 바로 전의 값이고, `final_state`, `stopped_cleanly`, `udp_after_stop`만 정지한 뒤의 값입니다.
 종료 코드는 0(정상), 2(보드가 설정을 거부), 3(샘플을 하나도 받지 못함)입니다.
 
 ### 상태
@@ -120,15 +122,83 @@ sh run_viewer.sh --start --transport udp           # DATA를 UDP로 받음(실�
 - 피크의 크기는 피크와 양옆 두 칸의 전력을 합한 값입니다(톤이 FFT 칸 사이에 있어도 같은 값이 나오도록).
 - 늦음 최대: 실시간보다 늦은 정도(받은 시각 − (ACK(START)를 받은 시각 + `first_sample` ÷ 샘플률))의 최근 1초 최댓값. TCP와 UDP 모두 계산합니다. 처음 몇 블록은 음수일 수 있습니다.
 
+## 보드에 붙이기 (`--preset board`)
+
+팀 7020-SDR 보드(펌웨어의 ICD 서버, TCP 5000, RX 1채널)에 맞는 값으로 한 번에 시작합니다.
+
+```bash
+sh run_viewer.sh --preset board --start                    # 보드 주소 192.168.10.2로 접속
+sh run_viewer.sh --preset board --host <주소> --start      # 주소만 바꿈(보드 흉내 서버를 띄운 PC 등)
+sh run_viewer.sh --preset board --fc 2400000000 --start    # 따로 준 옵션은 그 값이 쓰임
+```
+
+| 값 | `sg` (기본) | `board` | `board` 값의 근거 |
+| --- | --- | --- | --- |
+| 주소 | 192.168.55.100 | 192.168.10.2 | 팀 문서의 보드 주소 |
+| 샘플률 | 1,000,000 | 2,560,000 | 팀 펌웨어 소스가 받는 가장 낮은 값(그보다 낮으면 보드가 −22로 거부) |
+| 대역폭 | 1,000,000 | 2,000,000 | 정한 값(샘플률의 78%). 펌웨어 소스가 받는 범위는 200,000부터 샘플률까지 |
+| 0 dBFS 기준 | 32767 | 2048 | 12비트 샘플(−2048…2047)이라는 가정. 팀 PC 도구도 2048로 나눈다 |
+
+- 프리셋은 위 네 옵션의 기본값만 정합니다. `--host`, `--fs`, `--bw`, `--full-scale`을 따로 주면 그 값이 쓰이고, 창에서는 칸의 처음 값이 됩니다. 창의 샘플률 목록에는 2.56 MS/s가 없지만 칸에 처음 글자로 들어가고 직접 써넣을 수 있습니다.
+- `board`의 값은 팀 문서와 펌웨어 소스에서 읽은 것이고 **보드에서 확인한 값이 아닙니다**. 시험은 보드 흉내 서버(`sw/shared/sdrp/fw_board.py`)로만 했습니다. 보드에서 실제 샘플 범위가 다르면 0 dBFS 기준을 고칩니다.
+- 보드가 CONFIG나 START를 거부하면 상태가 "설정 거부"가 되고 이유에 코드가 붙습니다("보드가 설정을 거부함: EINVAL (-22)"). START가 거부돼도 글자는 "설정을 거부함"으로 같습니다. 거부된 설정(보낸 값)이 함께 보이고 다시 접속하지 않습니다.
+  - `EINVAL (-22)`: 값이 보드가 받는 범위 밖(샘플률, 대역폭, 중심 주파수, 채널, 블록 크기, 표보다 높은 이득), 또는 설정 없이 START. 값을 고쳐 [시작]을 다시 누릅니다.
+  - `EIO (-5)`: 보드가 RF 설정을 적용하지 못했거나 되읽은 값이 다름(표보다 낮은 이득 포함), 또는 보드의 다른 포트(5002)가 수신부를 쓰는 중이거나, 설정한 뒤에 포트 5001의 명령이 라디오 설정을 바꿈(이때는 보드가 설정을 지워 그다음 START가 −22). 값을 고쳐도 풀리지 않을 수 있으니 보드 콘솔의 출력을 봅니다.
+  - 위 구분은 팀 펌웨어 소스를 읽은 것이고 보드에서 본 것이 아닙니다.
+- 이득의 기본값은 `--gain-mode 0 --gain-db 0`(수동 0 dB)이고 프리셋이 바꾸지 않습니다. 펌웨어 소스로는 받아들여지는 값이지만 거의 가장 낮은 이득이라 약한 신호는 작게 보일 수 있습니다. 보드에서 쓸 이득은 아직 정하지 않았습니다(`--gain-mode`, `--gain-db`로 줍니다).
+- `--transport udp`로 보드에 붙으면 보드가 TRANSPORT 명령을 모른다고 답하고(`−38`), 표시기는 거부로 보지 않고 TCP로 받으면서 "보드가 UDP를 받지 않음(−38)"을 보입니다.
+- 보드가 수신 장애로 전송을 스스로 끝내면(`ACK(STOP, −5)`) 표시기는 "연결 끊김 | 형식 오류: 예상하지 않은 ACK: cmd_type 0x12, status -5"를 보이고 다시 접속해 받기를 다시 시작합니다. 장애가 이어지면 이 과정이 되풀이됩니다(지금 동작을 시험으로 적어 둔 것이고, 표시를 고칠지는 정하지 않았습니다).
+
+PC에서 보드 흉내 서버를 띄워 젯슨에서 받아 보는 방법:
+
+```bash
+# PC (저장소 최상위). <PC 주소>는 젯슨에서 보이는 PC의 주소(USB 네트워크면 192.168.55.100)
+python sw/shared/sdrp/fw_board.py --bind <PC 주소> --port 5000
+# 젯슨
+sh run_viewer.sh --preset board --host <PC 주소> --start
+# 스펙트럼의 봉우리가 중심 +160 kHz(fs/16), 약 −6 dBFS(진폭 1024, 기준 2048)에 나오면 정상
+```
+
+## 묶음으로 쓰기 (주소 하나로 실행)
+
+저장소 폴더를 옮기지 않고 **파일 하나(tar.gz)** 를 젯슨의 아무 폴더에 풀어 쓰는 방법입니다(작업 `261205-board-rx`의 `viewer-bundle` 단위).
+묶음에는 표시기(`iqviewer/`), 통신 형식 모듈(`sdrp.py`, `sdrp_udp.py`), pyqtgraph 0.10.0이 들어 있어 젯슨에는 원래 있는 Python 3.6.9, numpy, PyQt5만 있으면 됩니다(인터넷, `sudo`, `pip` 없음).
+
+```bash
+# PC (저장소 최상위). pyqtgraph 패키지 파일은 위 "pyqtgraph 준비"의 것을 vendor/에 둡니다(커밋하지 않는 폴더).
+python sw/jetson/iq-viewer/tools/make_bundle.py            # → build/iq-viewer-<커밋>.tar.gz (커밋하지 않음)
+scp build/iq-viewer-<커밋>.tar.gz <젯슨>:~/
+
+# 젯슨
+tar xzf iq-viewer-<커밋>.tar.gz
+cd iq-viewer-<커밋>
+./iq-viewer 192.168.10.2                                    # 보드 주소. 창이 뜨고 바로 받습니다
+```
+
+| 실행 | 하는 일 |
+| --- | --- |
+| `./iq-viewer <주소> [옵션…]` | `--preset board --host <주소> --start [옵션…]`으로 표시기를 띄웁니다. 옵션은 위 "실행"의 표와 같습니다 |
+| `./iq-viewer -<옵션>…` | 첫 인수가 `-`로 시작하면 프리셋을 정하지 않고 그대로 넘깁니다(`./iq-viewer --start`는 PC의 SG용 기본값, `./iq-viewer --help`) |
+| `./iq-viewer --verify` | 묶음의 파일이 만들 때와 같은지 `MANIFEST.sha256`으로 검사합니다 |
+| `./iq-viewer --version` | 만든 커밋, 커밋하지 않은 변경이 있었는지, pyqtgraph 패키지 파일의 해시를 보입니다 |
+| `./add-desktop-icon.sh <주소>` | `~/Desktop/iq-viewer.desktop`을 만듭니다(선택. 묶음 폴더를 옮기면 다시 실행) |
+
+- 어느 폴더에서 불러도 묶음 안의 표시기를 씁니다. SSH로 실행해도 창은 젯슨의 모니터(`DISPLAY=:0`)에 뜹니다.
+- 지울 때는 묶음 폴더를 지웁니다. 아이콘을 만들었으면 `~/Desktop/iq-viewer.desktop`도 지웁니다.
+- 묶음의 이름에는 커밋의 앞 7자리가 들어갑니다. 묶음에 들어가는 파일에 커밋하지 않은 변경이 있으면 이름에 `-dirty`가 붙고 `VERSION`에 그 파일이 적힙니다. 같은 커밋과 같은 패키지 파일로 같은 PC에서 다시 만들면 같은 파일(같은 SHA-256)이 나옵니다.
+- `make_bundle.py`는 pyqtgraph 패키지 파일의 SHA-256이 위 "pyqtgraph 준비"의 값과 다르면 만들지 않습니다.
+- pyqtgraph(다른 사람이 만든 코드): 0.10.0, Ubuntu 18.04 패키지 `python3-pyqtgraph_0.10.0-1_all.deb`(주소와 해시는 위 "pyqtgraph 준비")에서 `pyqtgraph/` 폴더를 고치지 않고 그대로 넣습니다. 라이선스는 MIT이고 안에 든 `util/colorama`는 BSD-3-clause입니다. 패키지의 `copyright` 파일을 묶음의 `LICENSES/`에 그대로 넣습니다. 저장소에는 pyqtgraph를 넣지 않습니다.
+- 측정 절차(`/jetson-run`)와 `run_viewer.sh`는 그대로입니다. 묶음은 쓰는 사람을 위한 다른 길입니다.
+
 ## UDP 모드 (실험 기능)
 
 팀에 제안한 ICD 확장([`docs/proposals/sdr-icd-udp-draft.md`](../../../docs/proposals/sdr-icd-udp-draft.md))을 먼저 만들어 본 것입니다. 팀 ICD v1.0에는 없고, 기본은 TCP입니다. 형식은 [`docs/interface.md`](../../../docs/interface.md)의 "UDP 모드"에 있습니다.
 
 - 접속마다 CONFIG 뒤에 TRANSPORT(UDP, 포트)를 보내고 START를 보냅니다. UDP 소켓은 TCP 연결의 내 주소에 묶고, 접속마다 앞 접속과 다른 포트를 엽니다. 명령과 ACK는 TCP, DATA만 UDP입니다.
-- 보드가 TRANSPORT를 모르면(−38) 그 접속은 TCP로 받고 "전송 TCP (보드가 UDP를 받지 않음(−38))"를 보입니다. 다음 접속에서 다시 TRANSPORT를 보냅니다. 지금 MATLAB SG는 TRANSPORT를 모르므로 TCP로 받습니다(SG의 UDP는 `sg-udp` 단위).
-- TRANSPORT에 답이 없거나 그사이 끊기면 다시 접속하고, 그 실행이 끝날 때까지 TRANSPORT 없이 TCP로 받습니다. −22, −5면 "설정 거부"입니다.
+- 보드가 TRANSPORT를 모르면(−38) 그 접속은 TCP로 받고 "전송 TCP (보드가 UDP를 받지 않음(−38))"를 보입니다. 다음 접속에서 다시 TRANSPORT를 보냅니다. MATLAB SG는 "UDP 허용"을 끈 동안(처음 띄울 때 꺼져 있음) −38로 답하므로 TCP로 받고, 켜면 UDP로 받습니다(SG README의 "UDP DATA").
+- TRANSPORT에 답이 없거나, 그사이 끊기거나, 맞지 않는 답이 오면 다시 접속하고, 그 실행이 끝날 때까지 TRANSPORT 없이 TCP로 받습니다. −22, −5면 "설정 거부"입니다.
 - 받은 데이터그램은 출발지(TCP 상대의 IP), 길이, 헤더, DATA 머리를 검사하고, 틀리면 그것만 버리고 형식 오류로 셉니다(TCP 연결은 끊지 않음). [정지] 뒤에는 ACK(STOP)을 받고 100 ms 더 받은 뒤 닫습니다.
-- 수신 버퍼(`SO_RCVBUF`)는 리눅스의 상한(`/proc/sys/net/core/rmem_max`)을 요청합니다(젯슨 설정은 바꾸지 않음). 요청값과 실제 값은 요약의 `udp_rcvbuf_req`, `udp_rcvbuf`입니다.
+- 수신 버퍼(`SO_RCVBUF`)는 리눅스의 상한(`/proc/sys/net/core/rmem_max`)을 요청합니다(젯슨 설정은 바꾸지 않음). 그 값을 읽지 못하면(Windows 등) 4 MiB를 요청합니다. 요청값과 실제 값은 요약의 `udp_rcvbuf_req`, `udp_rcvbuf`입니다.
 
 UDP일 때 상태 줄에 붙는 칸: `… | 접속 1회 | 전송 UDP:40123 | 잃은 데이터그램 0 | 늦게 옴·중복 0 | SG 건너뜀 0 | 늦음 최대 3.2 ms`
 
@@ -141,7 +211,7 @@ UDP일 때 상태 줄에 붙는 칸: `… | 접속 1회 | 전송 UDP:40123 | 잃
 | 형식 오류 (`format_errors`) | UDP에서는 검사에서 버린 데이터그램 수. 마지막 까닭은 `udp_last_error` |
 | `udp_after_stop` | STOP을 보낸 뒤 받아 검사만 하고 버린 데이터그램 |
 
-시험용 UDP 보드(실제 SG가 UDP를 보내기 전까지의 상대. 고정 톤, 10 ms 분량씩 보내고 늦으면 몰아 보냄. 간격은 `--tick`. 보낼 양은 `time.perf_counter`로 계산합니다. Windows의 `time.monotonic`은 15.6 ms 단위라 그것으로 계산하면 몰아 보내게 됩니다):
+시험용 UDP 보드(단위 시험의 시험 상대이고, MATLAB 없이 UDP 수신을 볼 때도 씁니다. 고정 톤, 10 ms 분량씩 보내고 늦으면 SG와 달리 건너뛰지 않고 몰아 보냄. 간격은 `--tick`. 보낼 양은 `time.perf_counter`로 계산합니다. Windows의 `time.monotonic`은 15.6 ms 단위라 그것으로 계산하면 몰아 보내게 됩니다. SG와 달리 보내지 못한 데이터그램에도 `seq`를 써서, 표시기는 그것을 SG 건너뜀이 아니라 잃은 데이터그램으로 셉니다. 송신 실패 수는 시험 보드 요약의 `send_errors`):
 
 ```bash
 python3 sw/jetson/iq-viewer/tests/udp_board.py --bind 0.0.0.0 --port 5002 --once &   # PC나 젯슨에서
@@ -153,11 +223,13 @@ python3 sw/jetson/iq-viewer/tests/udp_board.py --bind 0.0.0.0 --port 5002 --once
 저장소 최상위에서 실행합니다. PC(Python 3.12)와 젯슨(Python 3.6.9) 양쪽에서 돌립니다.
 
 ```bash
-python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v     # 175개
+python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v     # 213개
 ```
 
 UDP 모드의 시험은 `test_client_udp.py`(시험 상대 `udp_board.py`), `test_lateness.py`와 `test_view.py`, `test_window.py`에 더한 것입니다.
-`test_window.py`(20개)는 PyQt5와 pyqtgraph가 있을 때만 돌고, 없으면 건너뜁니다(PC). 젯슨에서는 창을 띄우지 않도록 `QT_QPA_PLATFORM=offscreen`으로 돌립니다.
+`test_preset.py`(17개)는 `--preset`과 보드가 거절할 때의 표시를 보드 흉내 서버(`sw/shared/sdrp/fw_board.py`)에 붙여 시험합니다.
+`test_bundle.py`(21개)는 묶음 만들기와 실행 스크립트를 시험합니다. 시험이 만든 작은 가짜 패키지 파일을 쓰고, 실제 pyqtgraph 패키지 파일이 `vendor/`에 있으면 그것으로도 만들어 봅니다(없으면 1개 건너뜀). 실행 스크립트 시험 8개는 `sh`가 있을 때만 돕니다. git 저장소가 아닌 사본(젯슨)에서는 1개를 건너뜁니다.
+`test_window.py`(20개)와 `test_preset.py`의 창 시험(2개)은 PyQt5와 pyqtgraph가 있을 때만 돌고, 없으면 건너뜁니다(PC). 젯슨에서는 창을 띄우지 않도록 `QT_QPA_PLATFORM=offscreen`으로 돌립니다.
 심볼 계산 시험은 MATLAB 신호원으로 만든 시험 벡터(`sw/shared/test-vectors/sg-signals/`)를 씁니다. 젯슨으로 옮길 때 이 폴더도 같은 상대 위치에 옮깁니다.
 
 ```bash
@@ -179,6 +251,7 @@ python3 sw/shared/sdrp/board_sim.py --bind 127.0.0.1 --port 5001 &
 - 동작 중에 수신 설정을 바꾸려면 [정지] 뒤 다시 [시작]해야 합니다.
 - 표시기는 반송파·심볼 동기를 맞추지 않습니다. 성상도는 가상 보드의 약속(타이밍 0, RF = 수신 중심)을 쓰고, 실제 보드 신호는 타이밍 칸으로 손으로 맞춥니다.
 - 심볼 계산에 쓰는 샘플은 최대 2^17개입니다. sps가 64보다 크면 2048심볼보다 적게 그리고(sps 1000에서 약 111심볼), sps가 5958 이상(1 MS/s에서 심볼률 167 sym/s 이하)이면 필터 길이 + 2심볼을 채우지 못해 그리지 않고 "심볼률이 너무 낮음"을 보입니다. SG의 심볼률(1,000 sym/s 이상)로는 생기지 않습니다.
-- 실제 보드로는 시험하지 않았습니다(MATLAB 가상 보드와 참조 모의 보드로만 시험).
+- 실제 보드로는 시험하지 않았습니다(MATLAB 가상 보드, 참조 모의 보드, 보드 흉내 서버로만 시험). `--preset board`의 값도 보드에서 확인한 것이 아닙니다.
 - 케이블이 빠지는 것처럼 아무 알림 없이 끊기면 10초 무응답 뒤에야 "연결 끊김"이 됩니다(보드 프로그램이 끝나면 바로).
-- UDP 모드는 실험 기능입니다. 젯슨의 기본 설정에서는 수신 버퍼에 1,472바이트 데이터그램이 98개만 들어가(1 MS/s 1채널 약 35 ms, 2 MS/s 2채널 약 8.8 ms 분량) 받는 쪽이 잠깐 멈추거나 보드가 몰아 보내면 잃습니다. 화면 없이 잰 측정에서 2 MS/s 2채널은 잃었습니다(`viewer-udp` 3.2, 3.4의 측정 기록). 창을 `--start`로 띄우면 수신을 시작한 첫 1초 안에 1 MS/s 1채널에서도 잃을 수 있습니다(3.4에서 데이터그램 78개. 무엇이 수신을 막았는지는 아직 재지 않음). `--screenshot`을 쓰면 창을 닫으며 사진을 저장하는 동안에도 밀려, 끝에 잃을 수 있습니다(요약을 그 뒤에 만듦).
+- UDP 모드는 실험 기능입니다. 젯슨의 기본 설정에서는 수신 버퍼에 1,472바이트 데이터그램이 98개만 들어가(1 MS/s 1채널 약 35 ms, 2 MS/s 2채널 약 8.8 ms 분량) 받는 쪽이 잠깐 멈추거나 보드가 몰아 보내면 잃습니다. 화면 없이 잰 측정에서 2 MS/s 2채널은 잃었습니다(`viewer-udp` 3.2, 3.4의 측정 기록). MATLAB SG에서 받은 2 MS/s 2채널(화면 없음, 20초 3번)에서도 3.2–4.2 %를 잃었습니다(2026-12-07, PC의 SG → 젯슨 USB, 합성 신호. SG는 건너뛰지 않았고 잃은 수는 젯슨 커널이 버린 수와 거의 같음. `sg-udp` 3.4의 G2). 창을 `--start`로 띄우면 수신을 시작한 첫 1초 안에 1 MS/s 1채널에서도 잃을 수 있습니다(3.4에서 데이터그램 78개. 무엇이 수신을 막았는지는 아직 재지 않음). `--screenshot`을 쓰면 창을 닫으며 사진을 저장하는 동안에도 밀려, 끝에 잃을 수 있습니다(요약을 그 뒤에 만듦).
+- UDP 모드는 IPv4만 됩니다. TCP 연결이 IPv6 주소이면 UDP 소켓을 묶지 못해 다시 접속을 되풀이합니다(`viewer-udp` 3.4 검토 때 PC에서 탐침으로 확인. IPv6은 이 작업의 범위 밖).

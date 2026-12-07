@@ -4,6 +4,7 @@ classdef CwToneSource < handle
     %   src = CwToneSource(rfHz, levelDbfs)
     %   src.reset(fcHz, fsHz)      수신 설정을 받아 샘플 번호를 0으로 되돌린다
     %   iq = src.step(n)           다음 n개. int16, n x 2 (I, Q)
+    %   src.skip(n)                n개를 만들지 않고 샘플 번호만 옮긴다(UDP 모드의 건너뜀)
     %
     % 톤은 기저대역에서 RfHz - fcHz에 놓인다. 이 값이 -fs/2 이상 fs/2 미만이 아니면 0을 낸다.
     % 0 dBFS는 진폭 32767이다. RfOn이 false이면 0을 낸다(전송은 이어진다).
@@ -72,6 +73,16 @@ classdef CwToneSource < handle
                 amplitude = obj.FullScale * 10^(obj.LevelDbfs / 20);
                 value = round(amplitude * [cos(2 * pi * turns), sin(2 * pi * turns)]);
                 iq = int16(max(min(value, obj.FullScale), -obj.FullScale));
+            end
+            obj.NextSample = obj.NextSample + n;
+        end
+
+        function skip(obj, n)
+            % n개를 만들지 않고 샘플 번호만 옮긴다(가상 보드의 UDP 모드 건너뜀, 작업 261205 sg-udp 구현 질문 Q3 A).
+            % 위상은 샘플 번호에서 계산하므로 그 뒤 step()은 건너뛰지 않았을 때와 같은 값을 낸다.
+            arguments
+                obj
+                n (1,1) double {mustBeInteger, mustBeNonnegative}
             end
             obj.NextSample = obj.NextSample + n;
         end

@@ -3,6 +3,7 @@ classdef DigitalModulator < handle
     %
     %   m = DigitalModulator(modulation, sps, rolloff, stream, n0)
     %   b = m.generate(n)     샘플 번호 m.NextSample부터 n개. complex double n x 1
+    %   m.skip(n)             n개를 만들지 않고 건너뛴다(그 뒤 generate()는 건너뛰지 않았을 때와 같은 값)
     %
     % 가상 보드의 약속(sg-signals 설계 Q3): 심볼 k의 펄스 중심이 샘플 번호 k*sps에 온다.
     %   b[n] = sqrt(sps) * sum_k a_k * h[n - k*sps]     h: 에너지 1인 RRC, 길이 Span 심볼
@@ -91,6 +92,36 @@ classdef DigitalModulator < handle
             first = n0 - kLo * sps + obj.Half + 1;
             b = y(first:first + n - 1);
             obj.NextSample = nLast + 1;
+        end
+
+        function skip(obj, n)
+            % n개를 만들지 않고 건너뛴다(UDP 모드의 건너뜀, 작업 261205 sg-udp 구현 질문 Q3 A). 건너뛴 구간에만 닿는
+            % 심볼도 차례대로 뽑아 버리므로, 그 뒤 generate()는 건너뛰지 않고 만들었을 때와 같은 값을 낸다(심볼 k는 늘
+            % 같은 데이터). 뽑기만 하는 양이 커도 메모리가 늘지 않게 나눠 뽑는다.
+            arguments
+                obj
+                n (1,1) double {mustBeInteger, mustBeNonnegative}
+            end
+            if n == 0
+                return
+            end
+            next = obj.NextSample + n;
+            kLo = max(obj.FirstSymbol, ceil((next - obj.Half) / obj.Sps));    % 다음 generate()가 쓰는 첫 심볼
+            have = obj.BufferStart + numel(obj.Symbols) - 1;
+            if kLo - 1 > have
+                left = kLo - 1 - have;
+                while left > 0
+                    count = min(left, 2^20);
+                    randi(obj.Stream, numel(obj.Points), count, 1);
+                    left = left - count;
+                end
+                obj.Symbols = complex(zeros(0, 1));
+                obj.BufferStart = kLo;
+            elseif kLo > obj.BufferStart
+                obj.Symbols(1:kLo - obj.BufferStart) = [];
+                obj.BufferStart = kLo;
+            end
+            obj.NextSample = next;
         end
     end
 end

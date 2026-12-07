@@ -7,7 +7,7 @@ SG 화면을 띄우면 다른 프로그램도 원격 명령(SCPI 형태의 텍�
 
 - 통신 형식과 이 저장소가 정한 처리(가상 보드의 신호 약속 포함): [`docs/interface.md`](../../../docs/interface.md)
 - 원격 명령의 명령 목록, 오류, 처리 규칙: [`docs/interface.md`의 "SG 원격 명령"](../../../docs/interface.md#sg-원격-명령)
-- 설계: [`stream-skeleton`](../../../docs/aidlc/intents/261203-matlab-sg-jetson/construction/stream-skeleton/design.md)(가상 보드, CW 톤), [`sg-signals`](../../../docs/aidlc/intents/261203-matlab-sg-jetson/construction/sg-signals/design.md)(신호 생성), [`sg-app`](../../../docs/aidlc/intents/261203-matlab-sg-jetson/construction/sg-app/design.md)(SG 화면), [`sg-scpi`](../../../docs/aidlc/intents/261203-matlab-sg-jetson/construction/sg-scpi/design.md)(원격 명령)
+- 설계: [`stream-skeleton`](../../../docs/aidlc/intents/261203-matlab-sg-jetson/construction/stream-skeleton/design.md)(가상 보드, CW 톤), [`sg-signals`](../../../docs/aidlc/intents/261203-matlab-sg-jetson/construction/sg-signals/design.md)(신호 생성), [`sg-app`](../../../docs/aidlc/intents/261203-matlab-sg-jetson/construction/sg-app/design.md)(SG 화면), [`sg-scpi`](../../../docs/aidlc/intents/261203-matlab-sg-jetson/construction/sg-scpi/design.md)(원격 명령), [`sg-udp`](../../../docs/aidlc/intents/261205-udp-data/construction/sg-udp/design.md)(UDP DATA, 실험 기능)
 - 시험과 측정 결과: 각 설계 문서와 같은 폴더의 `measurements.md`
 
 ## 필요한 것
@@ -22,7 +22,7 @@ SG 화면을 띄우면 다른 프로그램도 원격 명령(SCPI 형태의 텍�
 | 파일 | 내용 |
 | --- | --- |
 | `SgApp.m` | SG 화면(설정 칸, 연결, 수신 설정, 상태, 알림). `timer`로 원격 명령 서버와 가상 보드를 돌린다 |
-| `+sgapp/` | SG 화면의 글자 함수(연결 상태, 경고, 전송 속도, 밀림·클리핑 표시 판단, 원격 명령 줄, MHz 칸 읽기) |
+| `+sgapp/` | SG 화면의 글자 함수(연결 상태, 경고, 전송 속도, 밀림·클리핑 표시 판단, 원격 명령 줄, 전송 방식·UDP 송신 줄, MHz 칸 읽기) |
 | `ScpiServer.m` | 원격 명령 서버(TCP 접속 하나, 줄 나누기, 한 주기의 상한, 답 보내기, 알림) |
 | `+sgscpi/` | 원격 명령 해석기(`Interpreter`: 머리·값·단위 해석, 오류 대기열, 공통 명령)와 명령 표(`commandTable`) |
 | `+sdrp/` | ICD 메시지를 만들고 읽는 함수, 수신 설정의 범위 검사 |
@@ -31,10 +31,11 @@ SG 화면을 띄우면 다른 프로그램도 원격 명령(SCPI 형태의 텍�
 | `DigitalModulator.m` | RRC 펄스 성형 디지털 변조, 심볼 시점 약속 |
 | `+sgsig/` | 성상점 표(`constellation`), 정수 위상 계산(`turns`) |
 | `run_signal_board.m` | `SignalSource`로 가상 보드를 `timer`로 돌리는 실행 함수 |
+| `sg_main.m`, `build_sg_exe.m` | SG를 Windows 실행 파일(`sg.exe`)로 쓸 때의 시작 함수와 빌드 스크립트. 실행 인수는 `+sgapp/mainArgs.m`이 읽는다(아래 "실행 파일로 쓰기") |
 | `CwToneSource.m` | 블록 사이가 끊기지 않는 CW 톤 생성(int16 I/Q). `stream-skeleton`의 시험과 측정에 씀 |
-| `VirtualBoard.m` | 접속, 상태, 명령 처리, DATA 전송, 통계 |
+| `VirtualBoard.m` | 접속, 상태, 명령 처리, DATA 전송(TCP. 실험 기능으로 UDP), 통계 |
 | `run_skeleton_board.m` | CW 톤 하나로 가상 보드를 돌리는 실행 함수(`stream-skeleton`) |
-| `tests/` | 단위 시험. `tests/helpers/`는 시험이 쓰는 보조 클래스(`runtests('tests')`가 시험으로 읽지 않는 곳). `tests/scpi_check.py`는 띄운 SG에 접속하는 원격 명령 시험 스크립트(Python) |
+| `tests/` | 단위 시험. `tests/helpers/`는 시험이 쓰는 보조 클래스(`runtests('tests')`가 시험으로 읽지 않는 곳. UDP 시험의 받는 쪽 `UdpReceiver`와 송신 오류를 넣는 보드 `UdpFaultBoard`도 여기). `tests/scpi_check.py`는 띄운 SG에 접속하는 원격 명령 시험 스크립트(Python) |
 
 ## 실행
 
@@ -56,8 +57,8 @@ app.close();                                          % 창을 닫아도 같다
 - 수신 설정과 경고(수신 대역 밖, 심볼률 불일치, 클리핑)는 표시기가 START를 보낸 뒤 전송 중에 보입니다.
 - 변수만 지우면(`clear app`) 창과 `timer`가 남습니다. 창을 닫거나 `app.close()`를 부릅니다.
 - 연결 칸의 "접속한 쪽"에 표시기의 주소:포트가 보입니다.
-- 받는 쪽이 따라오지 못해 보낼 몫이 0.2초 넘게 밀리면 상태 칸의 "밀림" 줄에 주황 글자 "밀림 n.n s"가 나오고, 0.1초 아래로 1초가 지나면 지워집니다. 옆에 그 전송에서 가장 크게 밀린 값이 보입니다.
-- 받는 쪽이 10초 동안 받지 않으면(보낸 샘플 수가 늘지 않으면) 연결을 닫고 "대기"로 돌아갑니다. 알림 칸에 "무응답 10초: 연결을 닫음"이 남습니다.
+- 보낼 몫이 0.2초 넘게 밀리면 상태 칸의 "밀림" 줄에 주황 글자 "밀림 n.n s"가 나오고, 0.1초 아래로 1초가 지나면 지워집니다. 옆에 그 전송에서 가장 크게 밀린 값이 보입니다. TCP 모드(기본)에서는 받는 쪽이 따라오지 못해 밀리고, UDP 모드에서는 MATLAB이 늦은 만큼 밀리며 0.2초를 넘으면 건너뜁니다(아래 "UDP DATA").
+- TCP 모드(기본): 받는 쪽이 10초 동안 받지 않으면(보낸 샘플 수가 늘지 않으면) 연결을 닫고 "대기"로 돌아갑니다. 알림 칸에 "무응답 10초: 연결을 닫음"이 남습니다. UDP 모드에서는 받는 쪽이 받지 않아도 SG의 송신이 막히지 않아 이것으로 닫히지 않고, 응답 없이 사라진 상대는 TCP keepalive로 알아챕니다(아래 "UDP DATA").
 
 ### 원격 명령
 
@@ -121,6 +122,7 @@ run_signal_board(Waveform="am", ModFreqHz=1000, AmDepthPercent=50)
 run_signal_board(Waveform="fm", ModFreqHz=1000, FmDeviationHz=5000)
 run_signal_board(Waveform="digital", NoiseOn=true, SnrDb=15)             % 신호 + 잡음
 [stats, settings] = run_signal_board(Duration=60);                       % 60초 뒤 끝내고 통계를 돌려줌
+run_signal_board(UdpAllowed=true)                                        % 표시기가 고르면 DATA를 UDP로(아래 "UDP DATA")
 ```
 
 - 설정 이름과 범위는 `SgSettings`와 같습니다(`SgSettings.Limits`). 범위를 벗어나면 시작하기 전에 `SgSettings:range` 오류가 납니다.
@@ -142,6 +144,67 @@ stats = run_skeleton_board(Duration=60);              % 60초 뒤 끝내고 통�
 - 한 번에 클라이언트 하나만 받습니다. 접속한 클라이언트가 있는 동안 온 다른 접속은 운영체제의 대기열에서 기다립니다(TCP 접속은 이뤄지지만 보드가 응답하지 않음). 앞 연결이 끝나면 다음 `step()`에서 그 접속을 받고, 그동안 온 명령에 답합니다.
 - 연결이 끊기면 그 소켓을 닫고, 접속을 받는 소켓은 열어 둔 채 대기로 돌아갑니다. 끊고 바로 다시 접속해도 됩니다.
 
+### UDP DATA (실험 기능)
+
+팀에 제안한 ICD 확장([`docs/proposals/sdr-icd-udp-draft.md`](../../../docs/proposals/sdr-icd-udp-draft.md))을 시험하는 기능입니다. 팀 ICD v1.0에는 없고, 팀이 정하면 그에 맞춥니다. 기본은 꺼져 있고, 끄면 지금처럼 TCP로만 보냅니다. 형식은 [`docs/interface.md`](../../../docs/interface.md#udp-모드-실험-기능-팀-icd-확장-제안)에 있습니다.
+
+```matlab
+app = SgApp(UdpAllowed=true);                 % 또는 "연결" 칸의 [UDP 허용] 단추(연결이 없을 때만 바꿀 수 있음)
+app.UdpAllowed = false;                       % 연결이 있으면 SgApp:busy 오류
+run_signal_board(UdpAllowed=true)             % 화면 없이
+```
+
+- "UDP 허용"을 켜면 표시기가 TRANSPORT(0x13)로 고른 대로 DATA를 UDP로 보냅니다(표시기의 `--transport udp`나 "전송" 칸). 명령과 ACK는 TCP 그대로입니다. 끈 SG는 TRANSPORT에 −38로 답하고, 표시기는 TCP로 받습니다. "UDP 허용"은 신호 설정이 아니라서 원격 명령으로는 바꾸지 않습니다.
+- UDP 소켓은 연결마다 하나이고 (TCP 연결의 SG 쪽 주소, SG의 포트)에 묶습니다. 그래서 데이터그램의 출발 포트가 SG의 포트(기본 5000)입니다. 목적지는 TCP 연결 상대의 IP와 TRANSPORT에 적힌 포트뿐입니다.
+- 데이터그램 하나에 DATA 하나를 담습니다. `pkt_samples`는 1채널 360, 2채널 180까지이고, 넘으면 CONFIG나 TRANSPORT를 −22로 거절합니다.
+- UDP로 보내는 동안만 두 번째 `timer`(`SgApp`은 이름 `SgAppUdp`, `run_signal_board`는 `run_signal_board_udp`, 주기 5 ms, 인수 `UdpPeriod`)가 `VirtualBoard.pump()`를 불러 시간에 맞춰 보냅니다. `timer`가 돌 때마다 그때까지 보낼 때가 된 만큼 보냅니다(5 ms마다 돌면 약 5 ms 분량). 한 번에 보내는 양의 상한은 10 ms 분량(밀린 것을 따라잡을 때)이고, `timer`가 늦게 돈 때는 그 사이에 보낼 때가 된 만큼(최대 20 ms 분량)입니다. `matlab -batch`의 `run_signal_board`에서는 `timer`가 약 16 ms마다 돌아(창이 없어서로 봄, 확인하지 않음) 한 번에 약 15 ms 분량씩 보냅니다(2026-12-07 작업용 PC 안, 1 MS/s 1채널 10초: 건너뜀 0, 한 번에 중앙값 43개·최대 55개).
+- 두 `timer`의 콜백은 겹치지 않아서, SG 화면의 상태 칸을 다시 쓰는 동안에는 UDP 송신 `timer`가 돌지 못합니다. 그래서 UDP로 보내는 동안에는 상태 칸을 1초마다 다시 씁니다(TCP 모드와 전송하지 않을 때는 0.25초마다). 다시 쓰기 한 번이 가끔 0.07–0.18초 걸렸습니다(2 MS/s 2채널, 구현 질문 Q2). 1초마다로 바꾼 뒤 젯슨 표시기와의 시험(2026-12-07, 1 MS/s 1채널 60초, 2 MS/s 2채널 20초 3번)에서 SG가 건너뛴 것은 0이었습니다. 보내는 동안 SG 창을 최소화하거나 다른 창 뒤에 두지 않습니다. Windows 11은 창이 있는 프로그램이 최소화되거나 완전히 가려지면 `timer`를 기본 정밀도(약 15.6 ms)보다 촘촘하게 돌리지 않습니다([`timeBeginPeriod` 문서](https://learn.microsoft.com/en-us/windows/win32/api/timeapi/nf-timeapi-timebeginperiod)). 작업용 PC에서 `pause(0.005)`(60번 중 첫 번을 뺀 중앙값)는 창이 보일 때 5.1–5.2 ms, 최소화하면 15.9–16.1 ms, 되살리기만 하고 앞으로 가져오지 않으면 16.1 ms, 앞으로 가져오면 다시 5.05 ms였습니다(2026-12-07, 데스크톱 MATLAB. `docs/environment.md`의 "MATLAB `timer` 간격"). 최소화한 채로 보낸 젯슨 시험에서는 2 MS/s 2채널에서 SG가 0.9–4.7 %를 건너뛰고 젯슨이 약 17 %를 잃었습니다(창을 띄운 채로는 0 %와 3–4 %).
+- MATLAB이 바빠 0.2초 넘게 밀리면 몰아 보내지 않고 한 번 분량(이때는 늘 20 ms 분량)만 남기고 건너뜁니다. DATA의 `first_sample`이 그만큼 뛰어 표시기가 "SG 건너뜀"으로 셉니다. 건너뛴 샘플은 만들지 않지만 신호원의 샘플 번호는 그만큼 나아갑니다(실제 보드에서 샘플을 잃은 것과 같음). 그래서 `first_sample`이 n인 샘플은 건너뛰지 않았을 때의 n번 샘플과 같고, 받는 쪽은 그 뒤에도 위치(위상)와 디지털 변조의 심볼 시점을 `first_sample`로 맞출 수 있습니다. 잡음의 난수는 건너뛰지 않습니다. 운영체제가 지금 보낼 수 없다고 하면(10035) 그 차례의 나머지도 건너뜁니다(이때는 만든 샘플을 버림).
+- 화면: "연결" 칸의 "전송 방식"(`-`, `TCP`, `UDP → 주소:포트`), "상태" 칸의 "UDP 송신"(이 스트림에서 보낸 데이터그램 수, 건너뛴 샘플 수. 건너뛰었으면 주황). `statusSnapshot()`으로도 읽습니다(`DataPath`는 `""`, `"tcp"`, `"udp"`이고, 칸의 글자는 `DataPathText`, `UdpText`, `UdpSkipText`, 수는 `UdpDatagrams`, `UdpSkipped`). `run_signal_board`는 통계를 찍을 때마다(`ReportEvery`마다와 끝날 때) UDP로 보내는 연결이면 UDP 줄도 찍습니다.
+- 받는 쪽 UDP 포트가 닫혔다는 Windows의 알림(ICMP)은 세기만 하고 계속 보냅니다(알림 칸에는 스트림마다 한 번). 그 밖의 송신 실패는 TCP의 쓰기 실패처럼 연결을 닫습니다.
+- UDP 모드의 연결에는 TCP keepalive(쉬는 시간 2초, 간격 1초, 3번)를 켭니다. 응답 없이 사라진 상대를 이것으로 알아채 연결을 닫습니다(값으로 계산하면 3–5초. 일부러 잰 적은 없고, 2026-12-06 젯슨과 시험하던 중 Windows 방화벽이 MATLAB으로 들어오는 것을 막았을 때 4.8초 뒤에 닫았습니다). 이때 알림에 소켓 오류 번호를 붙입니다.
+- ACK(STOP)은 그 스트림의 마지막 DATA를 보낸 뒤에 보내고, 그 뒤로는 보내지 않습니다. ACK(STOP, −5)로 스트림을 끝내는 일은 없습니다.
+- 받는 쪽은 젯슨 표시기(`sw/jetson/iq-viewer`, `--transport udp`)입니다. SG를 띄운 MATLAB 안에서 받으면(차단 읽기) 받는 동안 SG의 `timer`가 돌지 못해 건너뛰므로, 받는 쪽은 다른 프로세스에서 돌립니다.
+
+### 실행 파일로 쓰기
+
+MATLAB 창을 열지 않고 SG를 띄우는 Windows 실행 파일입니다. 만든 날 확인한 것은 이 PC 안(127.0.0.1)에서 받는 것까지이고, 젯슨 표시기를 붙이는 것은 아직 확인하지 않았습니다(2026-12-07, 작업 261205-board-rx `sg-exe`).
+
+만들기(MATLAB Compiler 필요, 이 PC에서 14–20초). 결과는 저장소의 `build/sg-exe/`(커밋하지 않음)에 `sg.exe`와 `BUILD-INFO.txt`(빌드한 커밋, 크기, SHA-256)로 생깁니다.
+
+```bash
+# 저장소 최상위에서
+matlab -batch "cd sw/host/matlab-sg; build_sg_exe"
+```
+
+**새로 띄운 MATLAB(`-batch`)에서 빌드합니다.** 오래 켜 둔 MATLAB 창에서 빌드했을 때 "필요한 런타임 구성"에서 Signal Processing Toolbox와 Communications Toolbox 등이 빠진 실행 파일이 만들어진 적이 있고(원인 모름), 그런 실행 파일 하나는 디지털 변조를 켰을 때 전송이 오지 않고 "Error" 창이 떴습니다(한 번 본 것이고, 빠진 구성이 원인인지는 확인하지 않았습니다). `build_sg_exe`는 그 목록에 두 툴박스가 없으면 `sg.exe`를 지우고 오류를 냅니다.
+
+실행(터미널에서. 탐색기나 바로 가기로 띄우는 것은 해 보지 않았습니다):
+
+```text
+build\sg-exe\sg.exe                                 SgApp()과 같음: 192.168.55.100:5000, 원격 명령 127.0.0.1:5025
+build\sg-exe\sg.exe 192.168.55.100                  접속을 받을 주소 하나만 줌(--bind와 같음)
+build\sg-exe\sg.exe --bind 127.0.0.1 --port 5100    PC 안에서 시험
+build\sg-exe\sg.exe --scpi-bind 127.0.0.1 --scpi-port 5026
+build\sg-exe\sg.exe --scpi-port 0                   원격 명령을 열지 않음
+build\sg-exe\sg.exe --help                          사용법(알림 창)
+```
+
+- 뜰 때까지 약 5–6초 걸립니다(작업용 PC에서 실행부터 포트에 접속될 때까지, 5번의 중앙값 5.6초).
+- 잘못된 인수면 SG 창 없이 "무엇이 잘못됐는지 + 사용법"을 알림 창으로 보이고 끝납니다(끝낸 값 2). 콘솔이 없는 프로그램이라 터미널에는 아무것도 찍히지 않습니다.
+- PC에 없는 주소를 주면 창은 뜨고 연결 상태가 "포트 열기 실패"입니다. 창의 "접속을 받을 주소"를 고쳐 [다시 열기]를 누르거나 주소를 바꿔 다시 실행합니다.
+- "UDP 허용"은 실행 인수가 아닙니다. 창의 단추로 켭니다.
+- 창을 닫으면 프로세스는 약 2–22초 뒤에 끝납니다(약 2초, 5초, 21초로 갈렸고 이유는 모릅니다). 창과 듣는 포트는 닫자마자 없어졌습니다(3번 본 것). 프로세스가 남아 있는 동안 같은 포트로 다시 띄우는 것은 해 보지 않았습니다.
+- 가상 보드의 알림 줄(명령 창에 찍히던 것)은 창의 알림 칸에서만 봅니다. `timer` 오류 같은 오류 출력은 "Error" 창으로 떴습니다.
+- MATLAB에서도 같은 인수로 띄울 수 있습니다: `sg_main("--bind", "127.0.0.1", "--port", "5100")`. 창을 닫으면 돌아옵니다.
+
+필요한 것과 확인하지 않은 것:
+
+- 이 PC에 설치된 MATLAB R2026b의 런타임을 씁니다. MATLAB의 `runtime\win64` 폴더가 PATH에 있어야 합니다(작업용 PC에서는 시스템 PATH에 들어 있었습니다. 그 폴더가 PATH에 없는 셸에서 띄웠을 때는 "Error" 창만 떴습니다).
+- MATLAB이 없는 PC에서는 MATLAB Runtime R2026b(`build/sg-exe/requiredMCRProducts.txt`의 구성)가 필요합니다. **그런 PC에서 실행해 보지 않았습니다.**
+- 젯슨에서 접속받으려면 아래 방화벽 규칙이 필요합니다. 규칙은 포트와 상대 주소로 정한 것이라 `sg.exe`에도 통할 것으로 보지만 **확인하지 않았습니다.** Windows가 "sg.exe의 네트워크 접근을 허용할지" 묻는 창을 띄우면 답해야 합니다.
+- 전송 중 메모리를 약 1.7 GiB 씁니다(`sg.exe`와 그 창 프로세스들의 합, 1 MS/s 한 채널, 이 PC에서 한 번 잰 값).
+
 ### Windows 방화벽 (젯슨에서 접속할 때, 한 번)
 
 관리자 PowerShell에서 실행합니다. 젯슨의 USB 주소에서 오는 포트 5000 접속만 허용합니다.
@@ -154,14 +217,26 @@ New-NetFirewallRule -DisplayName "SDRP 5000 (Jetson USB)" -Direction Inbound -Pr
 
 규칙이 없으면 젯슨의 접속 시도가 응답 없이 시간 초과됩니다(2026-12-04 확인).
 
+UDP 모드(실험 기능)에서 SG가 USB 주소에 처음으로 UDP 소켓을 묶으면, Windows가 "MATLAB의 네트워크 접근을 허용할지" 묻는 창을 띄우고 답하기 전까지 MATLAB으로 들어오는 TCP·UDP를 모두 막는 규칙(이름 "MATLAB R2026b", 공용 프로필, 차단)을 만듭니다. 위의 포트 5000 허용 규칙보다 이 차단이 앞서므로, 그동안 표시기의 연결이 끊기고(SG의 keepalive가 약 5초 만에 끊음) 새 접속도 되지 않습니다. 창에서 "허용"을 누르면 그 규칙이 허용으로 바뀌어 풀립니다(2026-12-06 23:23:53–23:25:26에 이렇게 막혔다가 풀림, 방화벽 기록 2097·2099). 허용 규칙은 MATLAB의 모든 포트에 대한 것이라 위의 포트 규칙보다 넓습니다. 처음 쓰기 전에 아래처럼 UDP 5000 규칙을 만들어 두면 창이 뜨지 않을 것으로 보지만(TCP 5000은 포트 규칙이 있어 창이 뜨지 않았음) 확인하지 못했습니다.
+
+```powershell
+New-NetFirewallRule -DisplayName "SDRP 5000 UDP (Jetson USB)" -Direction Inbound -Protocol UDP -LocalPort 5000 -RemoteAddress 192.168.55.1 -Action Allow
+```
+
 ## 시험
 
 ```bash
-# 저장소 최상위에서. 단위 시험 210개
+# 저장소 최상위에서. 단위 시험 284개
 matlab -batch "cd sw/host/matlab-sg; r = runtests('tests'); disp(table(r)); assertSuccess(r)"
 ```
 
+UDP 시험 중 `tVirtualBoardUdp`는 20001–40000에서 고른 포트로 보드를 열고, 같은 번호의 UDP 포트를 묶을 수 있는지 먼저 봅니다(Windows가 막아 둔 UDP 포트 범위를 피하려는 것). `tSgApp`의 UDP 시험(`udp…`, `transport…`, `statusEveryFollowsDataPath`)은 다른 `tSgApp` 시험처럼 5100–5199를 쓰고, SG가 같은 번호의 UDP 포트도 묶습니다. 받는 포트 닫힘 시험(U14, `receiverPortClosed`)은 Windows가 주는 ICMP 알림에 기대므로, 3초 안에 알림이 없으면 같은 PC가 지금 알림을 주는지 따로 보고, 주지 않으면 실패가 아니라 미완료로 끝납니다(아래 "알려진 제한").
+
 `tSgApp`은 창을 띄워(`matlab.uitest`) 칸에 입력하고 버튼을 누릅니다. `-batch`에서도 돌고, 도는 동안 창이 잠깐씩 보입니다. 포트 5100–5199를 씁니다. 원격 명령 시험(`tScpiServer`, `tSgApp`의 원격 명령 시험)은 49153–65152에서 고른 포트를 쓰고, 기본 포트를 보는 시험 하나는 5025를 씁니다(5025를 다른 프로그램이 쓰고 있으면 그 시험은 미완료로 끝납니다).
+
+`tSgMain`(실행 파일의 시작 함수 `sg_main`)도 SG 창을 실제로 띄웠다 닫습니다(포트 5190–5193). 실행 파일에서만 타는 길(알림 창, 끝낸 값)은 단위 시험이 보지 못하고, 빌드한 뒤의 확인(작업 261205-board-rx `sg-exe`의 기록)에서 봅니다.
+
+기존 밀림 시험 두 개(`tVirtualBoard/noLossAfterLag`, `tSgApp/lagLineAppearsAndClears`)는 MATLAB `timer`가 약 16 ms 단위로 거칠게 돌 때(창이 보이지 않는 동안. 위 "UDP DATA" 절의 창 안내) 받는 쪽이 다시 읽은 뒤 시험이 기다리는 시간 안에 따라잡지 못해 실패할 수 있습니다. 2026-12-07 작업용 PC의 `-batch`에서는 둘 다 실패했고, UDP를 더하기 전의 코드(`dfc0b5b`)로도 같게 실패했습니다. 데스크톱 MATLAB에서는 Q3 전 판(01:38)에서 창을 띄우지 않는 `noLossAfterLag`만 실패했고, 커밋한 판(02:51, 시작 때 `pause(0.005)` 중앙값 16.17 ms)에서는 둘 다 실패했습니다(작업 261205-udp-data `construction/sg-udp/measurements.md`).
 
 받는 쪽이 멈추는 시험(무응답 10초 닫기, 밀림)과 연결 시험은 `tests/helpers/RawClient`(.NET 소켓)로 접속합니다. `tcpclient`는 읽지 않아도 MATLAB 안에 계속 받아 두어 TCP가 멈추지 않기 때문입니다. 무응답 닫기 시험은 각각 10초 넘게 걸립니다.
 
@@ -195,12 +270,15 @@ python sw/host/matlab-sg/tests/scpi_check.py --opc 200               # *OPC? 왕
 
 - 실행 중에 RF 주파수를 바꾸면 그 지점에서 위상이 튈 수 있습니다. 위상은 샘플 번호에서 계산하므로(ADR-03) 샘플 `n`에서의 회전 각은 항상 `2π·(RF − fc)·n/fs`입니다.
 - 실행 중에 변조 방식, 심볼률, 롤오프를 바꾸면 디지털 변조를 새로 시작합니다. 심볼 시점은 계속 `n mod sps = 0`이고, 바뀐 지점 앞뒤 약 10심볼은 과도 구간입니다.
-- 보낼 때 막히지 않습니다. 운영체제가 받아 주는 만큼만 넘기고, 넘기지 못한 나머지는 보관했다가 다음 `step()`에 이어 넘깁니다. 보관한 것이 있는 동안에는 새 DATA를 만들지 않으므로 보관은 한 번의 `step()`에서 만든 DATA 묶음 하나(0.5초 분량까지. DATA 하나가 0.5초보다 길면 DATA 하나)까지이고, 받는 쪽이 멈춘 동안의 몫은 밀림으로 남았다가 다시 읽으면 빈틈 없이 따라잡습니다. "보낸 샘플 수"(`Stats.streamSamples`)는 운영체제에 넘긴 양입니다.
-- 운영체제의 송신 버퍼는 샘플률과 채널 수에 비례해 0.25초 분량으로 잡습니다(`SendBufferSeconds`, PC 안에서 정한 값. 근거는 `construction/sg-app/measurements.md`). 받는 쪽(젯슨)의 수신 버퍼가 더하는 지연은 아직 재지 않았습니다.
-- MATLAB이 다른 일로 바쁘면 `timer`가 늦어집니다. 늦어진 만큼은 버리지 않고 이어서 보내며, 가장 크게 밀린 시간을 통계에 남깁니다.
-- 받는 쪽이 멈춘 뒤에도 그쪽 운영체제가 받아 두는 동안은 보낼 몫이 밀리지 않으므로, "밀림" 표시는 받아 둔 양만큼 늦게 나옵니다. 받아 두는 양은 바이트 단위라 샘플률이 낮을수록 늦습니다. 젯슨 표시기로 잰 값(2026-12-05, PC의 MATLAB SG → 젯슨, 합성 신호, 5초 멈춤): 1 MS/s 0.90–1.64초, 2 MS/s 0.83–1.04초, 0.25 MS/s 0.86–4.80초(같은 연결에서 멈춤을 되풀이할수록 늦음). 그래서 밀림 표시의 "2초 안"(요구사항 FR-12)은 1 MS/s 이상에서만 지킵니다. 근거는 `construction/sg-app/measurements.md`의 2차입니다.
-- 같은 까닭으로 무응답 10초 닫기도 멈춘 때부터 10초보다 받아 둔 양만큼 늦게 닫습니다. 0.25 MS/s에서는 약 10.7–14.5초로 계산했습니다(젯슨과는 재지 않음).
+- TCP 모드(기본): 보낼 때 막히지 않습니다. 운영체제가 받아 주는 만큼만 넘기고, 넘기지 못한 나머지는 보관했다가 다음 `step()`에 이어 넘깁니다. 보관한 것이 있는 동안에는 새 DATA를 만들지 않으므로 보관은 한 번의 `step()`에서 만든 DATA 묶음 하나(0.5초 분량까지. DATA 하나가 0.5초보다 길면 DATA 하나)까지이고, 받는 쪽이 멈춘 동안의 몫은 밀림으로 남았다가 다시 읽으면 빈틈 없이 따라잡습니다. "보낸 샘플 수"(`Stats.streamSamples`)는 운영체제에 넘긴 양입니다.
+- TCP 모드(기본): 운영체제의 송신 버퍼는 샘플률과 채널 수에 비례해 0.25초 분량으로 잡습니다(`SendBufferSeconds`, PC 안에서 정한 값. 근거는 `construction/sg-app/measurements.md`). 받는 쪽(젯슨)의 수신 버퍼가 더하는 지연은 아직 재지 않았습니다.
+- TCP 모드(기본): MATLAB이 다른 일로 바쁘면 `timer`가 늦어집니다. 늦어진 만큼은 버리지 않고 이어서 보내며, 가장 크게 밀린 시간을 통계에 남깁니다. UDP 모드에서는 0.2초 넘게 밀리면 건너뜁니다(위 "UDP DATA").
+- TCP 모드(기본): 받는 쪽이 멈춘 뒤에도 그쪽 운영체제가 받아 두는 동안은 보낼 몫이 밀리지 않으므로, "밀림" 표시는 받아 둔 양만큼 늦게 나옵니다. 받아 두는 양은 바이트 단위라 샘플률이 낮을수록 늦습니다. 젯슨 표시기로 잰 값(2026-12-05, PC의 MATLAB SG → 젯슨, 합성 신호, 5초 멈춤): 1 MS/s 0.90–1.64초, 2 MS/s 0.83–1.04초, 0.25 MS/s 0.86–4.80초(같은 연결에서 멈춤을 되풀이할수록 늦음). 그래서 밀림 표시의 "2초 안"(요구사항 FR-12)은 1 MS/s 이상에서만 지킵니다. 근거는 `construction/sg-app/measurements.md`의 2차입니다.
+- TCP 모드(기본): 같은 까닭으로 무응답 10초 닫기도 멈춘 때부터 10초보다 받아 둔 양만큼 늦게 닫습니다. 0.25 MS/s에서는 약 10.7–14.5초로 계산했습니다(젯슨과는 재지 않음).
 - 2026-12-05 젯슨과의 시험 중 SG를 띄운 MATLAB(`matlab -batch`)이 한 번 접근 위반으로 끝났습니다(0.25 MS/s에서 표시기를 되풀이해 멈추던 중). 같은 진행을 두 번 되풀이했을 때와 1시간 전송에서는 다시 나지 않았고, 원인은 가리지 못했습니다(같은 기록의 "MATLAB 비정상 종료"). 같은 서명(`libut.dll`)의 비정상 종료가 같은 날 PC 안의 시험에서도 났습니다(아래 항목).
+- UDP 모드(실험 기능): 받는 쪽 포트 닫힘은 Windows가 ICMP 알림(보낸 소켓의 10054)을 줄 때만 셉니다(`Stats.udpPortClosed`, `run_signal_board`의 UDP 줄 "받는 포트 닫힘 N번"). Windows는 이 알림을 보내는 수를 제한합니다. 작업용 PC에서 닫힌 루프백 포트로 초당 700개를 2초씩 보내면 한 번에 431–569개만 나갔고, 약 1분 동안 합계 3,000개가 나간 뒤에는 1–2분 동안 하나도 나가지 않았습니다(2026-12-07, Python으로 잼. `docs/environment.md`의 "루프백 ICMP 알림"). 2026-12-06 데스크톱 MATLAB에서 `tSgApp`을 돌린 다음 수십 초 동안 알림이 나가지 않은 일(Windows의 ICMP 통계도 늘지 않음)도 이 제한으로 봅니다(확인하지 않음). 그동안은 받는 쪽이 사라져도 이 수가 늘지 않고, 단위 시험 U14가 미완료로 끝날 수 있습니다. 전송은 알림과 상관없이 이어집니다.
+- UDP 모드(실험 기능): SG의 포트가 Windows가 막아 둔 UDP 포트 범위(`netsh int ipv4 show excludedportrange protocol=udp`)에 들어가면 UDP 소켓을 묶지 못해(10013) TRANSPORT(UDP)에 −5로 답합니다(DATA 경로는 TCP 그대로). 젯슨 표시기는 −5를 "설정 거부"로 보고 시작하지 않습니다. 작업용 PC에서는 50000 이상에만 그런 범위가 있어(2026-12-06·07 확인, `docs/environment.md`의 "Windows의 UDP 제외 포트 범위") 기본 포트 5000은 해당하지 않습니다. 범위는 바뀔 수 있고 다른 PC에서는 보지 않았으므로, 포트를 바꾸거나 다른 PC에서 띄울 때는 이 명령으로 범위를 보고 피합니다.
+- UDP 모드(실험 기능): 전송 중 SG의 최대 밀림이 건너뛰는 기준(0.2초)에 가깝습니다(2026-12-07, 작업용 PC 안 P7에서 최대 176.1 ms, 젯슨 표시기와의 G1–G2에서 SG가 잰 최대 171.0 ms). 오래 보내면 건너뜀이 생길 수 있고, 30분 전송에서 건너뛰는지는 작업 261205-udp-data의 4.2(젯슨 실측)에서 확인합니다.
 - 원격 명령에는 인증이 없습니다(위 "원격 명령").
 - 원격 명령의 답은 `timer` 주기와 MATLAB이 바쁜 정도에 따라 늦어집니다. 한 주기에 100줄까지 실행하고 나머지는 다음 주기로 넘깁니다.
 - 전송 중에 명령 창이나 스크립트가 SG의 상태(`statusSnapshot()`, `app.Board.Stats` 같은 속성)를 자주 읽으면 MATLAB 쪽 결함을 겪을 수 있습니다. MATLAB의 `timer` 콜백은 실행 중인 코드의 문장 사이에도 끼어드는데, 읽는 사이 콜백이 같은 속성에 새 값을 넣으면 읽은 구조체에 있어야 할 필드가 없다는 오류(`MATLAB:nonExistentField`)가 납니다. 이 PC의 R2026b Update 1에서 SG 없이 handle 객체 하나와 `timer`로도 재현했습니다. 같은 조건의 시험에서 MATLAB이 접근 위반으로 끝나기도 했습니다(같은 결함인지는 확인 못 함). 화면만 쓸 때는 이런 읽기가 없습니다. 원인과 피하는 방법은 따로 찾습니다(2026-12-05, `construction/sg-scpi/measurements.md`).
