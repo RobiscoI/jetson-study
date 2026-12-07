@@ -158,4 +158,7 @@
 
 ## 커밋과 견줌
 
-(커밋한 뒤 적는다.)
+- 이 단위의 커밋은 `ccc60d3`(2026-12-08 00:01:17)이다. 코드·시험·문서 9개와 이 기록, 상태·감사 기록이 들어 있다. 코드와 시험 7개 파일의 SHA-256 앞 12자리가 위 표의 `run-096` 값과 모두 같다.
+- `sw/shared/sdrp`의 세 파일(`fw_board.py`, `README.md`, `tests/test_fw_board.py`)은 바로 뒤 커밋 `141fc3e`(`jetson-lan`의 D1–D3)에 넣었다. 그래서 `ccc60d3`만 풀면 `run-096/files.sha`와 그 세 파일이 다르다(`79a09d2`판).
+- `141fc3e`의 `sw/jetson/iq-viewer`와 `sw/shared`를 풀어 만든 해시 목록이 `output/run-096/files.sha`와 46개 모두 같았다(2026-12-08 02:5x, PC). 그 뒤 `sw/`는 바뀌지 않았다.
+- 시험한 판과 커밋한 판의 관계: `run-096`(PC, 젯슨) = `141fc3e`. `run-094`(첫 시험, 화면 확인)는 `client.py`, `report.py`의 주석과 README, UDP 시험 1개가 다르다(위 "설계와 달라진 것" 7).
