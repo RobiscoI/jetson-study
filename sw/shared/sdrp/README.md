@@ -9,7 +9,7 @@ PC와 젯슨이 함께 쓰는 Python 코드와 시험 벡터입니다. 통신 �
 | `pc_client.py` | 클라이언트. CONFIG → START → DATA 수신 → 순서·연속성·크기 검사 | 표시기 없이 MATLAB 가상 보드를 시험 |
 | `vectors/packet_vectors.json` | 패킷 시험 벡터 | MATLAB과 Python의 단위 시험 |
 | `tests/test_vectors.py` | 시험 벡터와 `sdrp.py`의 일치 확인 | - |
-| `sdrp_udp.py` | 실험 기능. DATA를 UDP로도 보내는 ICD 확장 제안의 형식과 계산(아래 "UDP 확장") | 젯슨 표시기의 UDP 수신(만드는 중), 시험 |
+| `sdrp_udp.py` | 실험 기능. DATA를 UDP로도 보내는 ICD 확장 제안의 형식과 계산(아래 "UDP 확장") | 젯슨 표시기의 UDP 수신(`sw/jetson/iq-viewer/`)과 그 시험 상대 `udp_board.py`, 시험 |
 | `tests/test_udp.py` | 시험 벡터의 TRANSPORT 항목과 `sdrp_udp.py`의 일치, 크기 한도, `seq` 판정 확인 | - |
 | `fw_board.py` | 보드 흉내 서버. 팀 bare-metal 펌웨어의 ICD 서버가 받는 범위와 응답을 본뜨고 12비트 범위의 톤을 보냄(아래 "보드 흉내 서버") | 보드 없이 표시기를 보드 조건으로 시험, 전송 길의 속도 비교 |
 | `rx_rate.py` | 받기만 하고 바이트와 끊김을 세는 수신 스크립트 | 표시기 없이 전송 길의 처리량을 잼 |
