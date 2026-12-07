@@ -4,6 +4,8 @@
 # PC의 SG(SgApp)가 SG_HOST:SG_PORT(기본 192.168.55.100:5000)에서 기다리는 동안 단계마다 한 번씩 실행한다.
 # 단계 사이에 PC에서 SG의 "UDP 허용"을 바꾼다(연결이 없을 때만 바뀜). 순서는 같은 폴더의 README.md.
 #
+#   check35.sh <RUN 폴더> warm  켬: 준비 회차, 판정에 쓰지 않음. 표시기 --transport udp 5초(창 없음). 새 PC의 방화벽 확인 창과
+#                               새로 띄운 SgApp의 첫 UDP 스트림(건너뛴 적 있음)을 판정하는 단계 전에 겪게 한다
 #   check35.sh <RUN 폴더> off   "UDP 허용" 끔: probe_sg.py --udp off(T1), 표시기 --transport udp 20초(창 없음, -38 뒤 TCP)
 #   check35.sh <RUN 폴더> on    켬: probe_sg.py --udp on(T2, T3, T7, T8, UDP 허용을 켠 SG의 TCP 모드)
 #   check35.sh <RUN 폴더> t4    켬: 표시기 창을 켠 채(기본 그래프) UDP 1 MS/s 1채널 60초(T4에 해당, 질문 Q2 A). 끝날 때 창을 갈무리(FR-22)
@@ -12,7 +14,7 @@
 # 결과: RUN/<이름>.log(표시기 요약 또는 도구 출력), .err, .exit, .started, .finished, UDP 커널 셈(.snmp-before/after), free, 온도.
 set -u
 RUN=${1:?RUN 폴더}
-STEP=${2:?단계(off, on, t4, tcp)}
+STEP=${2:?단계(warm, off, on, t4, tcp)}
 SG_HOST=${SG_HOST:-192.168.55.100}
 SG_PORT=${SG_PORT:-5000}
 SRC=$RUN/src
@@ -58,6 +60,7 @@ probe() {  # <on|off>
 }
 
 case "$STEP" in
+    warm) viewer warm 5 udp ;;
     off) probe off; viewer t1-viewer 20 udp ;;
     on) probe on ;;
     t4) viewer t4 60 udp gui ;;

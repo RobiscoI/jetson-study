@@ -27,6 +27,7 @@
 
    ```bash
    R=run-092
+   mkdir -p output/$R      # 다른 PC에서 막 clone했으면 output/이 없다
    git archive --format=tar -o output/$R/src.tar HEAD sw/shared/sdrp sw/shared/test-vectors sw/jetson/iq-viewer \
        docs/aidlc/intents/261205-udp-data/construction/tools
    git rev-parse HEAD > output/$R/commit.txt
@@ -36,37 +37,41 @@
    ```
 
    해시 비교는 `/jetson-run`의 3번과 같습니다(PC는 같은 묶음을 임시 폴더에 풀어 비교).
-3. PC MATLAB(창이 보이는 MATLAB): SG를 "UDP 허용" 끈 채 띄웁니다. SG 창은 보내는 동안 최소화하거나 가리지 않습니다(`timer`가 약 16 ms로 늘어남).
+3. PC MATLAB(창이 보이는 MATLAB, 현재 폴더는 저장소 최상위): SG를 "UDP 허용" 켠 채 띄웁니다. SG 창은 보내는 동안 최소화하거나 가리지 않습니다(`timer`가 약 16 ms로 늘어남).
 
    ```matlab
    cd sw/host/matlab-sg
    addpath("../../../docs/aidlc/intents/261205-udp-data/construction/tools")
-   app = SgApp(UdpAllowed=false);
+   app = SgApp(UdpAllowed=true);
    app.Settings.RfOn = true;      % 꺼진 채 시작하면 0을 보낸다. 915.1 MHz CW, 표시기 중심 915 MHz에서 +100 kHz
    ```
 
-   SG는 끝까지 이 `app` 하나로 씁니다. 새로 띄운 `SgApp`의 첫 UDP 스트림에서 START 뒤 1–2초에 0.2초 넘게 밀려 건너뛴 적이 있습니다(PC 안 도구 확인, 새로 켠 MATLAB). 아래 순서에서는 `off`, `on` 단계의 스트림이 `t4`보다 먼저 돕니다.
+   SG는 끝까지 이 `app` 하나로 씁니다. 새로 띄운 `SgApp`의 첫 UDP 스트림에서 START 뒤 1–2초에 0.2초 넘게 밀려 건너뛴 적이 있어(PC 안 도구 확인, 새로 켠 MATLAB), 판정하지 않는 준비 회차(4번)를 먼저 돌립니다.
 
-4. 젯슨: `bash ~/jetson-study/output/run-092/src/docs/aidlc/intents/261205-udp-data/construction/tools/check35.sh ~/jetson-study/output/run-092 off`
-5. PC MATLAB: `app.UdpAllowed = true;` (연결이 없을 때만 바뀜)
-6. 젯슨: 같은 스크립트를 `on`으로.
-7. 젯슨: `t4`(60초). 시작하고 약 30초 뒤 PC(Git Bash, 저장소 최상위)에서 SG 창을 찍습니다. MATLAB은 건드리지 않습니다.
+4. 젯슨(준비 회차, 판정에 쓰지 않음): `bash ~/jetson-study/output/run-092/src/docs/aidlc/intents/261205-udp-data/construction/tools/check35.sh ~/jetson-study/output/run-092 warm` (UDP 5초, 창 없음)
+   - 이 PC에서 처음이면 Windows 방화벽 확인 창이 뜰 수 있습니다. 작업용 PC에서는 SG가 192.168.55.100에 UDP 소켓을 처음 묶을 때 떴고, 창이 열린 동안 Windows가 만든 MATLAB 차단 규칙이 TCP 5000 허용 규칙보다 앞서 연결이 끊겼습니다(`../sg-udp/measurements.md`의 "G 첫 시도"). 창이 뜨면 허용을 고르고(관리자 권한이 필요할 수 있음), 창이 뜬 것을 기록에 적은 뒤 `warm`을 다시 돌립니다.
+   - `warm.log` 요약의 `transport`가 `UDP`이고 받은 샘플이 있으면 다음으로 갑니다.
+5. PC MATLAB: `app.UdpAllowed = false;` (연결이 없을 때만 바뀜)
+6. 젯슨: 같은 스크립트를 `off`로.
+7. PC MATLAB: `app.UdpAllowed = true;`
+8. 젯슨: `on`.
+9. 젯슨: `t4`(60초). 시작하고 약 30초 뒤 PC(Git Bash, 저장소 최상위)에서 SG 창을 찍습니다. MATLAB은 건드리지 않습니다.
 
    ```bash
    powershell -NoProfile -ExecutionPolicy Bypass -File docs/aidlc/intents/261205-udp-data/construction/tools/sg_window_shot.ps1 -Out output/run-092/sg-t4.png
    ```
 
    끝나면 PC MATLAB에서 `sg_snapshot(app, "../../../output/run-092/sg-t4")`(알림 칸의 "전송 끝" 줄에 데이터그램 수와 건너뜀이 남음).
-8. 젯슨: `tcp`(30초). 약 15초 뒤 같은 방법으로 `-Out output/run-092/sg-tcp.png`, 끝나면 `sg_snapshot(app, "../../../output/run-092/sg-tcp")`.
-9. PC MATLAB: `app.close()`. 결과를 가져옵니다: `scp -r -q <젯슨>:~/jetson-study/output/run-092 output/`
-10. 봅니다.
+10. 젯슨: `tcp`(30초). 약 15초 뒤 같은 방법으로 `-Out output/run-092/sg-tcp.png`, 끝나면 `sg_snapshot(app, "../../../output/run-092/sg-tcp")`.
+11. PC MATLAB: `app.close()`. 결과를 가져옵니다: `scp -r -q <젯슨>:~/jetson-study/output/run-092 output/`
+12. 봅니다(`warm`은 판정하지 않음).
     - `probe-off.log`, `probe-on.log`: 마지막 줄의 "틀림 0".
     - `t1-viewer.log`: −38을 받고 TCP로 받았는지.
     - `t4.log`: 잃음 0, 보드 건너뜀 0, 형식 오류 0.
     - `tcp.log`: 빠진 샘플 0.
     - `t4.png`, `tcp.png`: 표시기 창 글자(FR-22).
     - `sg-t4.png`, `sg-tcp.png`, `.json`: SG 화면 글자(FR-03). "전송 방식", "UDP 송신" 줄과 알림 칸.
-11. `build-and-test.md`의 "실제 연결 확인"에 적고 `result-reviewer`로 검토받은 뒤 3.5 승인을 요청합니다.
+13. `build-and-test.md`의 "실제 연결 확인"에 적고 `result-reviewer`로 검토받은 뒤 3.5 승인을 요청합니다.
 
 `check35.sh`가 표시기 창을 띄울 때 쓰는 pyqtgraph 위치는 `IQVIEWER_VENDOR`(기본 `~/jetson-study/vendor/python3-pyqtgraph/usr/lib/python3/dist-packages`)입니다. SG 주소와 포트는 `SG_HOST`, `SG_PORT`로 바꿀 수 있습니다.
 
@@ -81,6 +86,26 @@
 python docs/aidlc/intents/261205-udp-data/construction/tools/probe_sg.py --sdrp sw/shared/sdrp --host 127.0.0.1 --port 5201 --udp off
 python docs/aidlc/intents/261205-udp-data/construction/tools/probe_sg.py --sdrp sw/shared/sdrp --host 127.0.0.1 --port 5200 --udp on
 ```
+
+`check35.sh`까지 PC(Git Bash)에서 돌려 보려면 젯슨과 같은 폴더 배치(`<RUN>/src`에 `git archive`로 푼 판)를 만들고, PC에는 `python3`이라는 이름이 없으므로 `python`을 부르는 대리 파일을 PATH 앞에 둡니다. 젯슨에만 있는 파일(`/etc/nv_tegra_release`, `/proc/net/snmp`, `free`)은 PC에서 오류를 내고 빈 파일로 남습니다(`pc-run-udp38`).
+
+```bash
+mkdir -p <RUN>/shim && printf '#!/bin/bash\nexec python "$@"\n' > <RUN>/shim/python3 && chmod +x <RUN>/shim/python3
+PATH="<RUN>/shim:$PATH" SG_HOST=127.0.0.1 SG_PORT=5201 bash <RUN>/src/docs/aidlc/intents/261205-udp-data/construction/tools/check35.sh <RUN> off
+```
+
+## 4.1 젯슨 적용 (초안, 3.5 승인 뒤)
+
+4.1을 시작할 때 이 초안을 그 단계의 기록으로 옮겨 확정합니다. SG(MATLAB)는 PC의 저장소 폴더에서 그대로 실행하므로 따로 적용하지 않습니다.
+
+1. `/jetson-preflight`.
+2. PC: 적용할 커밋을 임시 폴더에 풉니다. `git archive <커밋> sw/jetson/iq-viewer sw/shared/sdrp sw/shared/test-vectors | tar -x -C <임시 폴더>`. `__pycache__`가 없게 합니다.
+3. 젯슨: 지금 폴더를 옮겨 둡니다(되돌리기용). `mkdir -p ~/jetson-study/backup && mv ~/jetson-study/sw/jetson/iq-viewer ~/jetson-study/backup/<날짜>-iq-viewer`. `sdrp`, `test-vectors`도 같게 합니다. `test-vectors`를 빠뜨리면 표시기 시험 12개가 오류입니다(3.5의 첫 젯슨 실행).
+4. `scp -r -q`로 세 폴더를 `~/jetson-study/`의 같은 상대경로에 옮깁니다.
+5. 양쪽에서 같은 목록의 해시를 비교합니다(`/jetson-run`의 3번). 다르면 멈춥니다.
+6. 젯슨에서 단위 시험 전체를 돌립니다(3.5와 같은 명령: `sw/shared/sdrp/tests`, 표시기 시험은 `QT_QPA_PLATFORM=offscreen`과 사용자 폴더의 pyqtgraph).
+
+되돌리기: 3번에서 옮겨 둔 폴더를 제자리로 되돌립니다. UDP 모드는 실험 기능이고 기본값은 TCP라서, 표시기를 `--transport` 없이 실행하면 지금까지와 같습니다(FR-23).
 
 ## 4.2
 
