@@ -18,6 +18,7 @@
 | `jstats2.py <젯슨 결과 폴더>` | PC | 가져온 결과로 U2·U2n·U3의 표를 냄(받은 샘플률, 늦은 정도, CPU, 메모리, 온도) |
 | `clock_pair.py --target <젯슨> --duration <초> [--every <초>]` | PC | (2026-12-07 더함, D1) 젯슨 `time.monotonic()` − PC `time.perf_counter()`와 두 `time.time()`의 차이를 SSH 통로 하나로 잼(40번 중 왕복이 짧은 5번의 중앙값). 처음·끝(과 `--every`마다) 한 줄씩, 끝에 두 시계의 빠르기 차이(ppm) |
 | `recvq.sh <초> <PC 주소> [포트]` | 젯슨 | (2026-12-07 더함, D2) 표시기 연결의 Recv-Q·Send-Q를 1초마다 적음(`ss -tn`, `sudo` 없음) |
+| `dstats.py <run 폴더> <이름>…` | PC | (2026-12-08 더함) D4–D6 결과 표: 실행마다 분별 "늦음 최대"의 중앙값, 서버에 밀린 양(D3), 보내기 대기열, 젯슨 Recv-Q(D2), 시계 변화(D1). 결과 폴더는 `jetson/<이름>/`, `jetson/<이름>-recvq.tsv`, `pc/<이름>-fw.log`, `pc/<이름>-clock.txt` 꼴 |
 
 D3(서버에 밀린 양을 시간별로)은 도구가 아니라 흉내 서버의 옵션이다: `fw_board.py --backlog-log 1`(`sw/shared/sdrp/README.md`). 이 세 가지는 2026-12-07에 더했고, 위의 "`run-073`에서 쓴 그대로"에 들지 않는다.
 
