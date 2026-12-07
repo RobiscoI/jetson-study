@@ -1,0 +1,87 @@
+# 261205-udp-data 시험 도구
+
+3.5(실제 연결 확인)와 4.2(젯슨 실측)에서 쓰는 도구입니다. **제품 코드가 아니고** SDR 저장소로 옮기지 않습니다. 다른 PC에서도 받아 쓸 수 있게 이 기록 폴더에 둡니다(3.5 질문 Q5, Q6 A, 2026-12-07 사전 지시로 적용).
+
+- 젯슨에서 도는 것은 Python 3.6.9와 bash, 젯슨에 있는 패키지만 씁니다. MATLAB 쪽은 R2026b입니다.
+- 주소는 `docs/environment.md`의 USB 네트워크 주소(PC 192.168.55.100, 젯슨 192.168.55.1)만 씁니다. SSH 대상 이름과 계정은 적지 않고 `<젯슨>`으로 씁니다.
+- 결과는 `output/`(커밋하지 않음)에 남기고, 기록(`build-and-test.md`, 4.2 문서)에는 요약과 위치, 커밋 해시를 적습니다.
+
+| 파일 | 어디서 | 하는 일 |
+| --- | --- | --- |
+| `probe_sg.py` | 젯슨(또는 PC) | SG에 명령을 직접 보내 제안 원고 12절 T1–T3, T7, T8을 본다. 항목마다 기대와 관측을 찍고, 틀린 것이 있으면 끝 코드 1 |
+| `check35.sh` | 젯슨 | 3.5 실제 연결 확인의 단계(`off`, `on`, `t4`, `tcp`)를 하나씩 돌리고 환경과 UDP 커널 셈을 남긴다 |
+| `sg_window_shot.ps1` | PC(PowerShell) | SG 창을 MATLAB 밖에서 PNG로 찍는다(FR-03). MATLAB의 `exportapp`는 MATLAB을 약 0.5초 멈춰, UDP로 보내던 SG가 건너뛰었다(PC 안 도구 확인) |
+| `sg_snapshot.m` | PC MATLAB | SG 상태 칸의 값(`statusSnapshot()`)을 JSON으로 남긴다. 상태 칸을 한 번 다시 쓰므로 건너뜀을 보는 회차에서는 전송이 끝난 뒤에 부른다 |
+| `jrun.sh` | 젯슨 | 4.2: 표시기를 한 번 돌리고 UDP 커널 셈을 앞뒤로 남긴다(sg-udp 3.4의 G1–G3에서 쓴 것) |
+| `nfr01.sh` | 젯슨 | 4.2 NFR-01·02·11: 1 MS/s 1채널 UDP 30분, 창을 켠 채. 10초마다 메모리·CPU, 60초마다 화면 보호기를 깨움 |
+| `clock_offset.py` | PC | PC와 젯슨의 시계 차이(FR-21, `docs/environment.md`의 "긴 측정 중의 시각") |
+| `p7_setup.m`, `p7_dump.m`, `nfr_save.m` | PC MATLAB | 4.2: 띄운 `SgApp`에 측정 고리를 달아 스트림마다 SG 통계와 UDP 송신 `timer` 간격을 모으고 JSON으로 남긴다 |
+| `timer_probe.m` | PC MATLAB | `pause(0.005)`의 실제 간격(창이 가려지면 약 16 ms로 늘어남, `docs/environment.md`) |
+
+## 3.5 실제 연결 확인 (젯슨을 가져오는 날, 4.1 전에)
+
+질문 Q1 A, Q2 A. 커밋한 판을 젯슨의 `~/jetson-study/output/run-092/src`에 따로 풀어 쓰고 `~/jetson-study/sw`는 건드리지 않습니다. 약 30–40분.
+
+1. `/jetson-preflight`. 젯슨 데스크톱에 로그인돼 있어야 창을 띄울 수 있습니다.
+2. PC(저장소 최상위, Git Bash): 커밋한 판을 묶어 옮기고 해시를 비교합니다.
+
+   ```bash
+   R=run-092
+   git archive --format=tar -o output/$R/src.tar HEAD sw/shared/sdrp sw/shared/test-vectors sw/jetson/iq-viewer \
+       docs/aidlc/intents/261205-udp-data/construction/tools
+   git rev-parse HEAD > output/$R/commit.txt
+   ssh <젯슨> "mkdir -p ~/jetson-study/output/$R/src"
+   scp -q output/$R/src.tar <젯슨>:~/jetson-study/output/$R/
+   ssh <젯슨> "cd ~/jetson-study/output/$R/src && tar -xf ../src.tar"
+   ```
+
+   해시 비교는 `/jetson-run`의 3번과 같습니다(PC는 같은 묶음을 임시 폴더에 풀어 비교).
+3. PC MATLAB(창이 보이는 MATLAB): SG를 "UDP 허용" 끈 채 띄웁니다. SG 창은 보내는 동안 최소화하거나 가리지 않습니다(`timer`가 약 16 ms로 늘어남).
+
+   ```matlab
+   cd sw/host/matlab-sg
+   addpath("../../../docs/aidlc/intents/261205-udp-data/construction/tools")
+   app = SgApp(UdpAllowed=false);
+   app.Settings.RfOn = true;      % 꺼진 채 시작하면 0을 보낸다. 915.1 MHz CW, 표시기 중심 915 MHz에서 +100 kHz
+   ```
+
+   SG는 끝까지 이 `app` 하나로 씁니다. 새로 띄운 `SgApp`의 첫 UDP 스트림에서 START 뒤 1–2초에 0.2초 넘게 밀려 건너뛴 적이 있습니다(PC 안 도구 확인, 새로 켠 MATLAB). 아래 순서에서는 `off`, `on` 단계의 스트림이 `t4`보다 먼저 돕니다.
+
+4. 젯슨: `bash ~/jetson-study/output/run-092/src/docs/aidlc/intents/261205-udp-data/construction/tools/check35.sh ~/jetson-study/output/run-092 off`
+5. PC MATLAB: `app.UdpAllowed = true;` (연결이 없을 때만 바뀜)
+6. 젯슨: 같은 스크립트를 `on`으로.
+7. 젯슨: `t4`(60초). 시작하고 약 30초 뒤 PC(Git Bash, 저장소 최상위)에서 SG 창을 찍습니다. MATLAB은 건드리지 않습니다.
+
+   ```bash
+   powershell -NoProfile -ExecutionPolicy Bypass -File docs/aidlc/intents/261205-udp-data/construction/tools/sg_window_shot.ps1 -Out output/run-092/sg-t4.png
+   ```
+
+   끝나면 PC MATLAB에서 `sg_snapshot(app, "../../../output/run-092/sg-t4")`(알림 칸의 "전송 끝" 줄에 데이터그램 수와 건너뜀이 남음).
+8. 젯슨: `tcp`(30초). 약 15초 뒤 같은 방법으로 `-Out output/run-092/sg-tcp.png`, 끝나면 `sg_snapshot(app, "../../../output/run-092/sg-tcp")`.
+9. PC MATLAB: `app.close()`. 결과를 가져옵니다: `scp -r -q <젯슨>:~/jetson-study/output/run-092 output/`
+10. 봅니다.
+    - `probe-off.log`, `probe-on.log`: 마지막 줄의 "틀림 0".
+    - `t1-viewer.log`: −38을 받고 TCP로 받았는지.
+    - `t4.log`: 잃음 0, 보드 건너뜀 0, 형식 오류 0.
+    - `tcp.log`: 빠진 샘플 0.
+    - `t4.png`, `tcp.png`: 표시기 창 글자(FR-22).
+    - `sg-t4.png`, `sg-tcp.png`, `.json`: SG 화면 글자(FR-03). "전송 방식", "UDP 송신" 줄과 알림 칸.
+11. `build-and-test.md`의 "실제 연결 확인"에 적고 `result-reviewer`로 검토받은 뒤 3.5 승인을 요청합니다.
+
+`check35.sh`가 표시기 창을 띄울 때 쓰는 pyqtgraph 위치는 `IQVIEWER_VENDOR`(기본 `~/jetson-study/vendor/python3-pyqtgraph/usr/lib/python3/dist-packages`)입니다. SG 주소와 포트는 `SG_HOST`, `SG_PORT`로 바꿀 수 있습니다.
+
+## PC 안에서 도구만 확인하기
+
+질문 Q5 A. `matlab -batch`의 `run_signal_board` 둘을 다른 포트에 띄우고(UDP 허용 켬·끔) PC Python으로 `probe_sg.py`를 돌립니다. 결과는 3.5의 근거가 아닙니다("PC 안, 도구 확인").
+
+```bash
+(cd sw/host/matlab-sg && matlab -batch "run_signal_board(BindAddress='127.0.0.1', Port=5200, Duration=300, UdpAllowed=true, ReportEvery=0)") &
+(cd sw/host/matlab-sg && matlab -batch "run_signal_board(BindAddress='127.0.0.1', Port=5201, Duration=300, UdpAllowed=false, ReportEvery=0)") &
+# 두 포트가 열리면
+python docs/aidlc/intents/261205-udp-data/construction/tools/probe_sg.py --sdrp sw/shared/sdrp --host 127.0.0.1 --port 5201 --udp off
+python docs/aidlc/intents/261205-udp-data/construction/tools/probe_sg.py --sdrp sw/shared/sdrp --host 127.0.0.1 --port 5200 --udp on
+```
+
+## 4.2
+
+측정 조건은 [`inception/units.md`](../../inception/units.md)의 "측정 조건 (2.5)"에 있고, 자세한 절차는 4.2에서 정합니다. 위 표의 4.2 도구는 그때 쓰려고 준비해 둔 것입니다. 4.2는 3.5 승인과 4.1(젯슨 적용) 뒤에 합니다.
