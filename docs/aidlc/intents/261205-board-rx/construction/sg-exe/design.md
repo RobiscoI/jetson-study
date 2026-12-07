@@ -68,7 +68,7 @@ sg.exe --help                            사용법을 창으로 보임
 - [x] `sw/host/matlab-sg/build_sg_exe.m` (새 파일)
 - [x] `sw/host/matlab-sg/tests/tSgMainArgs.m`, `tests/tSgMain.m` (새 파일)
 - [x] `sw/host/matlab-sg/README.md`: "실행 파일로 쓰기" 절(만들기, 실행, 인수, 방화벽, 알려진 제한)
-- [-] `docs/aidlc/intents/261205-board-rx/construction/sg-exe/measurements.md` (PC에서 한 것만 적음. E5의 결과를 더해야 끝남)
+- [x] `docs/aidlc/intents/261205-board-rx/construction/sg-exe/measurements.md` (E5는 2026-12-08 RTX 노트북의 빌드로 더함)
 
 있는 SG 파일은 고치지 않는다. README만 다른 작업과 겹치므로 그 작업의 변경이 커밋된 뒤에 고친다.
 
