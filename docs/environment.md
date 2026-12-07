@@ -28,7 +28,7 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 | Vivado·Vitis | 없음(`C:\Xilinx`, `C:\AMD` 없음) | 2026-12-06, `Test-Path` |
 | Python | 3.14.4, numpy 없음 | 2026-12-06, `python --version`, `import numpy` |
 | WSL | Ubuntu 18.04 배포판에 Python 3.6.9, docker-desktop | 2026-12-06, `wsl -l`, `wsl -d Ubuntu-18.04 -- python3 --version` |
-| 젯슨 연결 | USB 네트워크로 SSH 키 로그인이 된다(별칭은 이 PC의 SSH 설정에). RNDIS 어댑터를 192.168.55.100/24로 고정했다(사용자가 관리자 PowerShell에서 실행). 고정 전에는 젯슨의 DHCP가 이 주소를 기한 약 13초로 주었고, 다시 받는 사이에 주소가 169.254.x로 바뀌어 SSH 포트 접속이 30번 중 21번만 됐다. 고정 뒤 30번 중 30번. 연결 직후 젯슨 시각은 PC보다 약 13시간 15분 늦었다(켠 지 59분). 시간 서버를 켜고(아래 "다른 PC에서 작업할 때"의 "젯슨 시각") 사용자가 젯슨에서 `systemd-timesyncd`를 다시 시작하자 22:00:20에 192.168.55.100에 동기화됐다. 그때 이 PC의 w32time은 원본을 "Local CMOS Clock"(LOCL)으로 보고했다. 방화벽 규칙 "SDRP 5000 (Jetson USB)"은 아직 없다 | 2026-12-06 `Get-NetFirewallRule`, 2026-12-07 `Get-NetIPAddress`, `ipconfig /all`, `ssh`, `timedatectl`, `w32tm /query /status` |
+| 젯슨 연결 | USB 네트워크로 SSH 키 로그인이 된다(별칭은 이 PC의 SSH 설정에). RNDIS 어댑터를 192.168.55.100/24로 고정했다(사용자가 관리자 PowerShell에서 실행). 고정 전에는 젯슨의 DHCP가 이 주소를 기한 약 13초로 주었고, 다시 받는 사이에 주소가 169.254.x로 바뀌어 SSH 포트 접속이 30번 중 21번만 됐다. 고정 뒤 30번 중 30번. 연결 직후 젯슨 시각은 PC보다 약 13시간 15분 늦었다(켠 지 59분). 시간 서버를 켜고(아래 "다른 PC에서 작업할 때"의 "젯슨 시각") 사용자가 젯슨에서 `systemd-timesyncd`를 다시 시작하자 22:00:20에 192.168.55.100에 동기화됐다. 그때 이 PC의 w32time은 원본을 "Local CMOS Clock"(LOCL)으로 보고했다. 방화벽 규칙 "SDRP 5000 (Jetson USB)"(들어오는 TCP 5000, 원격 주소 192.168.55.1만 허용, 모든 프로필)을 사용자가 추가했다. 이 PC의 USB 네트워크는 공용(Public) 프로필이다. 확인: PC의 Python이 192.168.55.100:5000에서 기다리고 젯슨의 Python이 접속해 PC가 보낸 줄을 받았다(방화벽 확인 창은 뜨지 않음). MATLAB·`sg.exe`로는 아직 시험하지 않았다 | 2026-12-06 `Get-NetFirewallRule`, 2026-12-07 `Get-NetIPAddress`, `ipconfig /all`, `ssh`, `timedatectl`, `w32tm /query /status`, `Get-NetConnectionProfile` |
 
 ## 작업용 PC
 
@@ -70,7 +70,7 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 
 ## 연결
 
-아래 값은 2026-12-03–04에 작업용 PC와 젯슨을 연결해 확인한 것입니다. RTX 노트북은 2026-12-07에 주소 고정, SSH 키, 시간 서버를 설정했고, 방화벽 규칙(TCP 5000)은 아직 없습니다(위 "RTX 노트북"의 "젯슨 연결").
+아래 값은 2026-12-03–04에 작업용 PC와 젯슨을 연결해 확인한 것입니다. RTX 노트북은 2026-12-07에 주소 고정, SSH 키, 시간 서버, 방화벽 규칙(TCP 5000)을 설정했습니다(위 "RTX 노트북"의 "젯슨 연결").
 
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
