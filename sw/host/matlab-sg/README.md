@@ -31,6 +31,7 @@ SG 화면을 띄우면 다른 프로그램도 원격 명령(SCPI 형태의 텍�
 | `DigitalModulator.m` | RRC 펄스 성형 디지털 변조, 심볼 시점 약속 |
 | `+sgsig/` | 성상점 표(`constellation`), 정수 위상 계산(`turns`) |
 | `run_signal_board.m` | `SignalSource`로 가상 보드를 `timer`로 돌리는 실행 함수 |
+| `sg_main.m`, `build_sg_exe.m` | SG를 Windows 실행 파일(`sg.exe`)로 쓸 때의 시작 함수와 빌드 스크립트. 실행 인수는 `+sgapp/mainArgs.m`이 읽는다(아래 "실행 파일로 쓰기") |
 | `CwToneSource.m` | 블록 사이가 끊기지 않는 CW 톤 생성(int16 I/Q). `stream-skeleton`의 시험과 측정에 씀 |
 | `VirtualBoard.m` | 접속, 상태, 명령 처리, DATA 전송(TCP. 실험 기능으로 UDP), 통계 |
 | `run_skeleton_board.m` | CW 톤 하나로 가상 보드를 돌리는 실행 함수(`stream-skeleton`) |
@@ -165,6 +166,45 @@ run_signal_board(UdpAllowed=true)             % 화면 없이
 - ACK(STOP)은 그 스트림의 마지막 DATA를 보낸 뒤에 보내고, 그 뒤로는 보내지 않습니다. ACK(STOP, −5)로 스트림을 끝내는 일은 없습니다.
 - 받는 쪽은 젯슨 표시기(`sw/jetson/iq-viewer`, `--transport udp`)입니다. SG를 띄운 MATLAB 안에서 받으면(차단 읽기) 받는 동안 SG의 `timer`가 돌지 못해 건너뛰므로, 받는 쪽은 다른 프로세스에서 돌립니다.
 
+### 실행 파일로 쓰기
+
+MATLAB 창을 열지 않고 SG를 띄우는 Windows 실행 파일입니다. 만든 날 확인한 것은 이 PC 안(127.0.0.1)에서 받는 것까지이고, 젯슨 표시기를 붙이는 것은 아직 확인하지 않았습니다(2026-12-07, 작업 261205-board-rx `sg-exe`).
+
+만들기(MATLAB Compiler 필요, 이 PC에서 14–20초). 결과는 저장소의 `build/sg-exe/`(커밋하지 않음)에 `sg.exe`와 `BUILD-INFO.txt`(빌드한 커밋, 크기, SHA-256)로 생깁니다.
+
+```bash
+# 저장소 최상위에서
+matlab -batch "cd sw/host/matlab-sg; build_sg_exe"
+```
+
+**새로 띄운 MATLAB(`-batch`)에서 빌드합니다.** 오래 켜 둔 MATLAB 창에서 빌드했을 때 "필요한 런타임 구성"에서 Signal Processing Toolbox와 Communications Toolbox 등이 빠진 실행 파일이 만들어진 적이 있고(원인 모름), 그런 실행 파일 하나는 디지털 변조를 켰을 때 전송이 오지 않고 "Error" 창이 떴습니다(한 번 본 것이고, 빠진 구성이 원인인지는 확인하지 않았습니다). `build_sg_exe`는 그 목록에 두 툴박스가 없으면 `sg.exe`를 지우고 오류를 냅니다.
+
+실행(터미널에서. 탐색기나 바로 가기로 띄우는 것은 해 보지 않았습니다):
+
+```text
+build\sg-exe\sg.exe                                 SgApp()과 같음: 192.168.55.100:5000, 원격 명령 127.0.0.1:5025
+build\sg-exe\sg.exe 192.168.55.100                  접속을 받을 주소 하나만 줌(--bind와 같음)
+build\sg-exe\sg.exe --bind 127.0.0.1 --port 5100    PC 안에서 시험
+build\sg-exe\sg.exe --scpi-bind 127.0.0.1 --scpi-port 5026
+build\sg-exe\sg.exe --scpi-port 0                   원격 명령을 열지 않음
+build\sg-exe\sg.exe --help                          사용법(알림 창)
+```
+
+- 뜰 때까지 약 5–6초 걸립니다(작업용 PC에서 실행부터 포트에 접속될 때까지, 5번의 중앙값 5.6초).
+- 잘못된 인수면 SG 창 없이 "무엇이 잘못됐는지 + 사용법"을 알림 창으로 보이고 끝납니다(끝낸 값 2). 콘솔이 없는 프로그램이라 터미널에는 아무것도 찍히지 않습니다.
+- PC에 없는 주소를 주면 창은 뜨고 연결 상태가 "포트 열기 실패"입니다. 창의 "접속을 받을 주소"를 고쳐 [다시 열기]를 누르거나 주소를 바꿔 다시 실행합니다.
+- "UDP 허용"은 실행 인수가 아닙니다. 창의 단추로 켭니다.
+- 창을 닫으면 프로세스는 약 2–22초 뒤에 끝납니다(약 2초, 5초, 21초로 갈렸고 이유는 모릅니다). 창과 듣는 포트는 닫자마자 없어졌습니다(3번 본 것). 프로세스가 남아 있는 동안 같은 포트로 다시 띄우는 것은 해 보지 않았습니다.
+- 가상 보드의 알림 줄(명령 창에 찍히던 것)은 창의 알림 칸에서만 봅니다. `timer` 오류 같은 오류 출력은 "Error" 창으로 떴습니다.
+- MATLAB에서도 같은 인수로 띄울 수 있습니다: `sg_main("--bind", "127.0.0.1", "--port", "5100")`. 창을 닫으면 돌아옵니다.
+
+필요한 것과 확인하지 않은 것:
+
+- 이 PC에 설치된 MATLAB R2026b의 런타임을 씁니다. MATLAB의 `runtime\win64` 폴더가 PATH에 있어야 합니다(작업용 PC에서는 시스템 PATH에 들어 있었습니다. 그 폴더가 PATH에 없는 셸에서 띄웠을 때는 "Error" 창만 떴습니다).
+- MATLAB이 없는 PC에서는 MATLAB Runtime R2026b(`build/sg-exe/requiredMCRProducts.txt`의 구성)가 필요합니다. **그런 PC에서 실행해 보지 않았습니다.**
+- 젯슨에서 접속받으려면 아래 방화벽 규칙이 필요합니다. 규칙은 포트와 상대 주소로 정한 것이라 `sg.exe`에도 통할 것으로 보지만 **확인하지 않았습니다.** Windows가 "sg.exe의 네트워크 접근을 허용할지" 묻는 창을 띄우면 답해야 합니다.
+- 전송 중 메모리를 약 1.7 GiB 씁니다(`sg.exe`와 그 창 프로세스들의 합, 1 MS/s 한 채널, 이 PC에서 한 번 잰 값).
+
 ### Windows 방화벽 (젯슨에서 접속할 때, 한 번)
 
 관리자 PowerShell에서 실행합니다. 젯슨의 USB 주소에서 오는 포트 5000 접속만 허용합니다.
@@ -186,13 +226,15 @@ New-NetFirewallRule -DisplayName "SDRP 5000 UDP (Jetson USB)" -Direction Inbound
 ## 시험
 
 ```bash
-# 저장소 최상위에서. 단위 시험 253개
+# 저장소 최상위에서. 단위 시험 284개
 matlab -batch "cd sw/host/matlab-sg; r = runtests('tests'); disp(table(r)); assertSuccess(r)"
 ```
 
 UDP 시험 중 `tVirtualBoardUdp`는 20001–40000에서 고른 포트로 보드를 열고, 같은 번호의 UDP 포트를 묶을 수 있는지 먼저 봅니다(Windows가 막아 둔 UDP 포트 범위를 피하려는 것). `tSgApp`의 UDP 시험(`udp…`, `transport…`, `statusEveryFollowsDataPath`)은 다른 `tSgApp` 시험처럼 5100–5199를 쓰고, SG가 같은 번호의 UDP 포트도 묶습니다. 받는 포트 닫힘 시험(U14, `receiverPortClosed`)은 Windows가 주는 ICMP 알림에 기대므로, 3초 안에 알림이 없으면 같은 PC가 지금 알림을 주는지 따로 보고, 주지 않으면 실패가 아니라 미완료로 끝납니다(아래 "알려진 제한").
 
 `tSgApp`은 창을 띄워(`matlab.uitest`) 칸에 입력하고 버튼을 누릅니다. `-batch`에서도 돌고, 도는 동안 창이 잠깐씩 보입니다. 포트 5100–5199를 씁니다. 원격 명령 시험(`tScpiServer`, `tSgApp`의 원격 명령 시험)은 49153–65152에서 고른 포트를 쓰고, 기본 포트를 보는 시험 하나는 5025를 씁니다(5025를 다른 프로그램이 쓰고 있으면 그 시험은 미완료로 끝납니다).
+
+`tSgMain`(실행 파일의 시작 함수 `sg_main`)도 SG 창을 실제로 띄웠다 닫습니다(포트 5190–5193). 실행 파일에서만 타는 길(알림 창, 끝낸 값)은 단위 시험이 보지 못하고, 빌드한 뒤의 확인(작업 261205-board-rx `sg-exe`의 기록)에서 봅니다.
 
 기존 밀림 시험 두 개(`tVirtualBoard/noLossAfterLag`, `tSgApp/lagLineAppearsAndClears`)는 MATLAB `timer`가 약 16 ms 단위로 거칠게 돌 때(창이 보이지 않는 동안. 위 "UDP DATA" 절의 창 안내) 받는 쪽이 다시 읽은 뒤 시험이 기다리는 시간 안에 따라잡지 못해 실패할 수 있습니다. 2026-12-07 작업용 PC의 `-batch`에서는 둘 다 실패했고, UDP를 더하기 전의 코드(`dfc0b5b`)로도 같게 실패했습니다. 데스크톱 MATLAB에서는 Q3 전 판(01:38)에서 창을 띄우지 않는 `noLossAfterLag`만 실패했고, 커밋한 판(02:51, 시작 때 `pause(0.005)` 중앙값 16.17 ms)에서는 둘 다 실패했습니다(작업 261205-udp-data `construction/sg-udp/measurements.md`).
 

@@ -22,7 +22,7 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 | CPU, 메모리 | Intel Core i7-12650H, 16 GB | 2026-12-06, `Get-CimInstance` |
 | GPU | NVIDIA GeForce RTX 4050 Laptop GPU 6 GB(드라이버 621.47), Intel UHD Graphics | 2026-12-06, `nvidia-smi`, `Win32_VideoController` |
 | MATLAB | R2026b Update 3 (26.2.0.3476561), R2025b도 설치됨 | 2026-12-06, `ver`(사용자가 실행) |
-| MATLAB 툴박스 (50개) | 작업용 PC의 39개 중 Radar, Sensor Fusion and Tracking을 뺀 37개. 작업용 PC에 없는 것: MATLAB Compiler, Simulink Compiler, Stateflow, Symbolic Math, Robust Control, Model-Based Calibration, Wireless Network, Simulink Check, Coverage, Design Optimization, Design Verifier, Desktop Real-Time, Fault Analyzer, Real-Time | 2026-12-06, `ver`(사용자가 실행) |
+| MATLAB 툴박스 (50개) | 작업용 PC의 39개 중 Radar, Sensor Fusion and Tracking을 뺀 37개. 작업용 PC에 없는 것(2026-12-06 기준. MATLAB Compiler는 12-07에 작업용 PC에도 있음): MATLAB Compiler, Simulink Compiler, Stateflow, Symbolic Math, Robust Control, Model-Based Calibration, Wireless Network, Simulink Check, Coverage, Design Optimization, Design Verifier, Desktop Real-Time, Fault Analyzer, Real-Time | 2026-12-06, `ver`(사용자가 실행) |
 | MATLAB 지원 패키지 | 없음(`C:\ProgramData\MATLAB\SupportPackages\R2026b` 폴더 없음) | 2026-12-06, `Test-Path` |
 | C/C++ 컴파일러, CUDA Toolkit | Visual Studio Community 2022 있음. CUDA Toolkit은 없음(`CUDA_PATH` 없음) | 2026-12-06, `vswhere`, 환경 변수 |
 | Vivado·Vitis | 없음(`C:\Xilinx`, `C:\AMD` 없음) | 2026-12-06, `Test-Path` |
@@ -38,11 +38,12 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 | --- | --- | --- |
 | 하드웨어 | Ryzen 7 8845HS, 메모리 28 GB, 내장 Radeon 780M(NVIDIA GPU 없음) | 2026-12-04 |
 | Vivado·Vitis | 2022.2 | 2026-12-06, 사용자 |
-| 운영체제 | Windows 11 Pro (빌드 26200) | 2026-12-04, `ver` |
+| 운영체제 | Windows 11 Pro (빌드 26300. 2026-12-04에는 26200) | 2026-12-07, `ver` |
 | MATLAB | R2026b Update 1 (26.2.0.3433840). 라이선스로는 모든 툴박스를 쓸 수 있다(사용자). 다른 것을 설치하면 `ver`로 확인하고 이 줄을 고친다 | 2026-12-05, `version` |
 | MATLAB 툴박스 (39개) | Simulink. 통신·신호: Communications, DSP System, Signal Processing, Wavelet, 5G, LTE, WLAN, Satellite Communications, Phased Array System, Radar, Sensor Fusion and Tracking, Wireless Testbench. RF: RF Toolbox, RF Blockset, RF PCB, Antenna, Mapping. 코드 생성: MATLAB Coder, Simulink Coder, Embedded Coder, GPU Coder, Fixed-Point Designer. FPGA: HDL Coder, HDL Verifier, DSP HDL, Wireless HDL, SoC Blockset, Deep Learning HDL. 학습·분석: Deep Learning, Statistics and Machine Learning, Text Analytics, Control System, Optimization, Parallel Computing. 그 밖: Instrument Control, MATLAB Copilot, Simulink Copilot | 2026-12-05, `ver` |
 | MATLAB 지원 패키지 (9개) | ADALM-Pluto(Communications Toolbox용) 26.2.3, NVIDIA Jetson and NVIDIA DRIVE(MATLAB Coder용), GPU Coder Interface for Deep Learning, MATLAB Coder Interface for Deep Learning, Deep Learning Toolbox Converter for ONNX, Converter for PyTorch, SoC Blockset의 AMD FPGA and SoC 26.2.4, Text Analytics 모델 BERT-Base, all-MiniLM-L6-v2 26.2.3. 위치는 `C:\ProgramData\MATLAB\SupportPackages\R2026b`. Pluto·Jetson의 Hardware Setup(보드 펌웨어, 젯슨 쪽 설치)은 실행하지 않았다 | 2026-12-05, `matlabshared.supportpkg.getInstalled` |
-| MATLAB에 없는 것 | MATLAB Compiler. ADI Transceiver Toolbox v25.2.1(R2025b용 `.mltbx`)은 R2026b의 설치에서 실패했다("Package installation failed", 패키지 안의 `.git`을 찾지 못함) | 2026-12-05, `matlab.addons.install` |
+| MATLAB Compiler | 26.2가 설치돼 있다(2026-12-05의 확인 때는 없었다). SG 실행 파일을 만드는 데 쓴다(`sw/host/matlab-sg/build_sg_exe.m`). 오래 켜 둔 MATLAB 창에서 빌드하면 필요한 런타임 구성이 빠진 실행 파일이 만들어진 적이 있어 `matlab -batch`로 빌드한다(작업 261205-board-rx `sg-exe`의 기록) | 2026-12-07, `ver`, 빌드 |
+| MATLAB에 없는 것 | ADI Transceiver Toolbox v25.2.1(R2025b용 `.mltbx`)은 R2026b의 설치에서 실패했다("Package installation failed", 패키지 안의 `.git`을 찾지 못함) | 2026-12-05, `matlab.addons.install` |
 | MATLAB 설치 방법 | 툴박스와 지원 패키지는 `mpm install`로 넣을 수 있고 관리자 권한 없이 파일은 설치된다. 다만 마지막 단계(`registerWithOS.exe`)가 관리자 권한을 요구해 실패하고 MATLAB 경로가 갱신되지 않는다. 그때는 MATLAB에서 `restoredefaultpath`에 지원 패키지 루트의 `toolbox/local/path/*.phl`에 적힌 폴더를 더한 뒤 `savepath`로 저장한다(2026-12-05에 이렇게 함). 관리자 PowerShell에서 `mpm`을 실행하면 이 문제가 없을 것으로 보이나 시험하지 않았다 | 2026-12-05, `mpm` 설치 기록 |
 | MATLAB MCP 서버 | v0.16.2 (MathWorks, GitHub `matlab/matlab-mcp-server`). Claude Code에 서버 이름 `matlab`으로 등록했다. 로컬 설정이라 이 프로젝트에서 이 사용자만 쓴다. 실행 파일은 `%LOCALAPPDATA%\Programs\matlab-mcp-server-v0.16.2\`. 옵션은 `--matlab-root`(R2026b), `--matlab-session-mode=new`(다른 세션의 MATLAB에 붙지 않고 새로 띄움), `--disable-telemetry=true`. MATLAB은 첫 도구 호출 때 뜬다. 다른 세션이 MATLAB으로 측정 중이면 쓰기 전에 그 세션에 알린다. 등록 명령은 사용자가 실행했다(AI 도우미가 Claude Code 설정을 바꾸는 것은 권한 검사에서 막혔다). 지우려면 `claude mcp remove matlab -s local` | 2026-12-05, `claude mcp get matlab`(Connected) |
 | Python | 3.12.10, numpy 2.5.2 | 2026-12-04, `python --version` |

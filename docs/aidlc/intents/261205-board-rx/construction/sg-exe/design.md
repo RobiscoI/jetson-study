@@ -1,6 +1,6 @@
 # 작업 단위 설계: sg-exe
 
-- 상태: **초안. 승인 대기**(2026-12-07 새벽에 씀). 사전 지시로 넘기지 않았다. 이 단위는 "다른 작업(261205-udp-data)의 `sg-udp` 구현이 끝난 뒤 시작"으로 정해져 있고(2.5), 그 작업이 아직 SG 파일을 고치는 중이라 설계만 미리 써 둔 것이다. 코드는 쓰지 않았다
+- 상태: 3.1–3.3 **승인**(2026-12-07 09:37, 사용자가 질문에 "승인"을 고름: 설계 그대로, 주소 하나만 주는 꼴 포함). 설계는 2026-12-07 새벽에 미리 써 두었고 사전 지시로 넘기지 않았다. 기준이 되는 SG는 커밋 `b01e139`(다른 작업의 `sg-udp` 3.4)
 - 묶음: B2. 관련 요구사항: FR-06, FR-07, NFR-04. 결정: ADR-03
 - 이 설계가 기대는 SG의 모습(2026-12-07 03시쯤 작업 폴더에서 읽음. 커밋되지 않은 다른 작업의 변경이 들어 있다): `SgApp(BindAddress=, Port=, ScpiAddress=, ScpiPort=, …)`가 창을 띄우고, 창은 `app.Figure`(uifigure)이며, 창을 닫으면 `app.close()`가 불려 `timer`와 두 서버(가상 보드, 원격 명령)를 닫는다. 포트를 열지 못해도 창은 뜨고 "포트 열기 실패"가 보인다. 이 넷이 바뀌면 설계를 고친다.
 
@@ -63,12 +63,12 @@ sg.exe --help                            사용법을 창으로 보임
 
 ### 바꿀 파일
 
-- [ ] `sw/host/matlab-sg/sg_main.m` (새 파일)
-- [ ] `sw/host/matlab-sg/+sgapp/mainArgs.m` (새 파일)
-- [ ] `sw/host/matlab-sg/build_sg_exe.m` (새 파일)
-- [ ] `sw/host/matlab-sg/tests/tSgMainArgs.m`, `tests/tSgMain.m` (새 파일)
-- [ ] `sw/host/matlab-sg/README.md`: "실행 파일로 쓰기" 절(만들기, 실행, 인수, 방화벽, 알려진 제한)
-- [ ] `docs/aidlc/intents/261205-board-rx/construction/sg-exe/measurements.md`
+- [x] `sw/host/matlab-sg/sg_main.m` (새 파일)
+- [x] `sw/host/matlab-sg/+sgapp/mainArgs.m` (새 파일)
+- [x] `sw/host/matlab-sg/build_sg_exe.m` (새 파일)
+- [x] `sw/host/matlab-sg/tests/tSgMainArgs.m`, `tests/tSgMain.m` (새 파일)
+- [x] `sw/host/matlab-sg/README.md`: "실행 파일로 쓰기" 절(만들기, 실행, 인수, 방화벽, 알려진 제한)
+- [-] `docs/aidlc/intents/261205-board-rx/construction/sg-exe/measurements.md` (PC에서 한 것만 적음. E5의 결과를 더해야 끝남)
 
 있는 SG 파일은 고치지 않는다. README만 다른 작업과 겹치므로 그 작업의 변경이 커밋된 뒤에 고친다.
 

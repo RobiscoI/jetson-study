@@ -14,8 +14,9 @@ function info = build_sg_exe(options)
 %   파일이 남아 새것처럼 보이지 않게).
 % - 빌드 뒤에 MATLAB Compiler가 적은 "필요한 런타임 구성"(buildresult.json)에 SG가 쓰는 두 툴박스(Signal
 %   Processing Toolbox, Communications Toolbox)가 있는지 본다. 없으면 sg.exe를 지우고 build_sg_exe:missingProducts
-%   오류를 낸다. 그런 실행 파일은 뜨기는 하지만 디지털 변조를 켜면 오류가 난다(sg-exe 측정 기록 "발견한 것" 1).
-%   오래 켜 둔 MATLAB에서 이렇게 된 적이 있고 원인은 모른다. 새로 띄운 MATLAB(위의 matlab -batch)에서 빌드한다.
+%   오류를 낸다. 오래 켜 둔 MATLAB 창에서 빌드했을 때 그 목록이 기본 3개로만 나온 적이 있고(원인 모름), 그런 실행
+%   파일 하나는 디지털 변조를 켰을 때 전송이 오지 않고 Error 창이 떴다(sg-exe 측정 기록 "발견한 것" 1. 목록에서
+%   빠진 것이 그 원인인지는 확인하지 않았다). 새로 띄운 MATLAB(위의 matlab -batch)에서 빌드한다.
 % - 실행에는 MATLAB R2026b(또는 같은 판의 MATLAB Runtime)가 필요하다. README의 "실행 파일로 쓰기"를 본다.
 % 필요한 것: MATLAB Compiler, git(커밋을 읽는 데 씀. 없으면 "알 수 없음"으로 적는다).
 arguments
@@ -59,8 +60,8 @@ missing = needed(arrayfun(@(name) ~any(contains(info.RuntimeProducts, name)), ne
 if ~isempty(missing)
     delete(exeFile);
     error("build_sg_exe:missingProducts", ...
-        "빌드 결과의 필요한 런타임 구성에 %s가 없습니다(적힌 것: %s). 이 실행 파일은 디지털 변조에서 오류가 나므로 " + ...
-        "지웠습니다. MATLAB을 새로 띄워 다시 빌드하십시오: matlab -batch ""cd sw/host/matlab-sg; build_sg_exe""", ...
+        "빌드 결과의 필요한 런타임 구성에 %s가 없습니다(적힌 것: %s). 이런 실행 파일은 디지털 변조에서 오류가 난 " + ...
+        "적이 있어 지웠습니다. MATLAB을 새로 띄워 다시 빌드하십시오: matlab -batch ""cd sw/host/matlab-sg; build_sg_exe""", ...
         strjoin(missing, ", "), strjoin(info.RuntimeProducts, ", "));
 end
 
@@ -87,7 +88,11 @@ lines = [
     ];
 writelines(lines, infoFile, Encoding = "UTF-8");
 fprintf("%s\n", lines);
-fprintf("빌드 %.1f s. 결과: %s\n", info.BuildSeconds, outputDir);
+shown = outputDir;
+if startsWith(shown, repo + filesep)
+    shown = extractAfter(shown, strlength(repo) + 1);     % 저장소 안이면 저장소 기준 경로로 보인다
+end
+fprintf("빌드 %.1f s. 결과: %s\n", info.BuildSeconds, shown);
 end
 
 function [commit, dirty, files] = sourceVersion(repo)
