@@ -5,7 +5,7 @@
 
 | 제안 | 파일 | 상태 |
 | --- | --- | --- |
-| ICD 확장: DATA를 UDP로도 받기 (명령은 TCP 유지, 하위 호환, v1.1 다음 판 후보) | [`sdr-icd-udp-draft.md`](sdr-icd-udp-draft.md) 초안 전문, [`sdr-icd-udp-issue.md`](sdr-icd-udp-issue.md) Issue 본문 | 올리기 전 (2026-12-05 작성, 2026-12-06 보완) |
+| ICD 확장: DATA를 UDP로도 받기 (명령은 TCP 유지, 하위 호환, v1.1 다음 판 후보) | [`sdr-icd-udp-draft.md`](sdr-icd-udp-draft.md) 초안 전문, [`sdr-icd-udp-issue.md`](sdr-icd-udp-issue.md) Issue 본문 | 올리기 전 (2026-12-05 작성, 2026-12-06·07 보완) |
 
 판 번호 v1.1은 표기 정정 PR #6이 쓰고 있어서, 이 제안은 그다음 판 후보로 적었습니다.
 
