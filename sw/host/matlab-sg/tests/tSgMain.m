@@ -103,6 +103,17 @@ classdef tSgMain < matlab.unittest.TestCase
             tc.verifyError(@() sg_main("--port", "abc"), "sgmain:usage");
             tc.verifyError(@() sg_main("--nope"), "sgmain:usage");
             tc.verifyError(@() sg_main("192.168.55.100", "--bind", "127.0.0.1"), "sgmain:usage");
+            % 오류의 글자는 실행 파일의 알림 창에 보이는 것과 같다: 무엇이 잘못됐는지 + 사용법
+            try
+                sg_main("--port", "abc");
+                tc.verifyFail("오류가 나야 한다");
+            catch err
+                tc.verifyEqual(err.identifier, 'sgmain:usage');
+                tc.verifySubstring(err.message, "--port의 값은 1–65535의 정수여야 합니다(준 값: abc).");
+                tc.verifySubstring(err.message, "사용법: sg.exe");
+                tc.verifySubstring(err.message, "--scpi-port <번호>");
+                tc.verifyGreaterThan(numel(splitlines(string(err.message))), 8, "여러 줄의 글자 하나여야 한다");
+            end
             tc.verifyEmpty(tc.windows());
             tc.verifyEmpty(tSgMain.appTimers());
             held = holdPort("127.0.0.1", 5193);
