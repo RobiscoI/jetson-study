@@ -11,6 +11,7 @@
 | `probe_sg.py` | 젯슨(또는 PC) | SG에 명령을 직접 보내 제안 원고 12절 T1–T3, T7, T8을 본다. 항목마다 기대와 관측을 찍고, 틀린 것이 있으면 끝 코드 1 |
 | `check35.sh` | 젯슨 | 3.5 실제 연결 확인의 단계(`off`, `on`, `t4`, `tcp`)를 하나씩 돌리고 환경과 UDP 커널 셈을 남긴다 |
 | `sg_window_shot.ps1` | PC(PowerShell) | SG 창을 MATLAB 밖에서 PNG로 찍는다(FR-03). MATLAB의 `exportapp`는 MATLAB을 약 0.5초 멈춰, UDP로 보내던 SG가 건너뛰었다(PC 안 도구 확인) |
+| `sg_remote.m` | PC MATLAB(데스크톱) | 사용자가 명령 창에 칠 수 없을 때 `SgApp(UdpAllowed=true)`을 띄우고(RF 켬) 명령 파일(`udp on|off`, `snapshot <stem>`, `close`, `quit`)로 조작한다. 1초 `timer`가 파일을 보고 결과를 `<파일>.done`에 남긴다(2026-12-07 사전 지시 동안 더함) |
 | `sg_snapshot.m` | PC MATLAB | SG 상태 칸의 값(`statusSnapshot()`)을 JSON으로 남긴다. 상태 칸을 한 번 다시 쓰므로 건너뜀을 보는 회차에서는 전송이 끝난 뒤에 부른다 |
 | `jrun.sh` | 젯슨 | 4.2: 표시기를 한 번 돌리고 UDP 커널 셈을 앞뒤로 남긴다(sg-udp 3.4의 G1–G3에서 쓴 것) |
 | `nfr01.sh` | 젯슨 | 4.2 NFR-01·02·11: 1 MS/s 1채널 UDP 30분, 창을 켠 채. 10초마다 메모리·CPU, 60초마다 화면 보호기를 깨움 |
