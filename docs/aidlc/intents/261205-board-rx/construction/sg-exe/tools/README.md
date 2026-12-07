@@ -27,6 +27,7 @@ python docs/aidlc/intents/261205-board-rx/construction/sg-exe/tools/extra_check.
 - 약 12분 걸립니다(창을 닫은 뒤 프로세스가 끝나기까지 2–22초씩 기다립니다).
 - 실행 파일은 MATLAB의 `runtime\win64` 폴더가 PATH에 있어야 뜹니다. 스크립트는 새 터미널과 같은 PATH(레지스트리)로 띄웁니다.
 - `e-check.log`에는 창 제목이 들어가므로 기록에 그대로 붙이지 않습니다(요약만 적습니다).
+- RTX 노트북에는 MATLAB R2026b와 MATLAB Compiler가 있다고 적혀 있으므로(`docs/environment.md`) 다시 만든 실행 파일은 그 MATLAB의 런타임으로 뜰 것으로 봅니다(노트북에서는 해 보지 않음). 실행 파일이 런타임을 찾지 못한다고 하거나 MathWorks에서 MATLAB Runtime을 받으라고 하면 R2026b 판을 받아 설치하고, D 드라이브에 설치할 수 있으면 D 드라이브에 둡니다(2026-12-07 사용자 지시, `docs/environment.md`의 "다른 PC에서 작업할 때"). 관리자 권한이 필요한 설치 단계는 사용자가 합니다. 설치했으면 받은 판(업데이트 번호)과 설치 위치의 종류(드라이브)를 기록에 적습니다.
 
 ## E5 (젯슨 표시기를 붙이는 확인)
 
