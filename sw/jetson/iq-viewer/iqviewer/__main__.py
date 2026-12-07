@@ -172,8 +172,18 @@ def main(argv=None):
         from . import window   # PyQt5와 pyqtgraph는 창을 쓸 때만 불러온다
         summary = window.run(args)
     print("SUMMARY " + json.dumps(summary, ensure_ascii=False, sort_keys=True))
+    return exit_code(summary)
+
+
+def exit_code(summary):
+    """끝낸 값: 2 보드가 설정을 거부, 4 보드가 장애로 전송을 끝냄, 3 샘플을 하나도 받지 못함, 0 그 밖.
+
+    위에서부터 본다. 샘플을 받기 전에 장애로 끝났어도 4다(작업 261205-board-rx FR-13).
+    """
     if summary["state"] == icd.REJECTED:
         return 2
+    if summary.get("board_fault_status", 0) != 0:
+        return 4
     if summary["samples_per_ch"] == 0:
         return 3
     return 0

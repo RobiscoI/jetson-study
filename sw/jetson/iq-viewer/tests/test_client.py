@@ -402,7 +402,12 @@ class ClientTest(unittest.TestCase):
         self.check_format_error(sdrp.pack_msg(sdrp.T_CONFIG, 3, b""))
 
     def test_unexpected_ack(self):
-        self.check_format_error(sdrp.pack_msg(sdrp.T_ACK, 3, sdrp.pack_ack(sdrp.T_STOP, sdrp.ST_EIO)))
+        # 수신 중에 STOP이 아닌 명령의 ACK가 오면 형식 오류다(viewer-fault F7). STOP을 보내기 전의
+        # ACK(STOP, status ≠ 0)은 형식 오류가 아니라 "보드가 장애로 전송을 끝냄"이다(아래 F1–F3).
+        self.check_format_error(sdrp.pack_msg(sdrp.T_ACK, 3, sdrp.pack_ack(sdrp.T_CONFIG, sdrp.ST_OK)))
+
+    def test_unexpected_ack_with_error_status(self):
+        self.check_format_error(sdrp.pack_msg(sdrp.T_ACK, 3, sdrp.pack_ack(sdrp.T_START, sdrp.ST_EIO)))
 
     # ---- 연결 ---------------------------------------------------------------------
 
@@ -481,7 +486,9 @@ class ClientTest(unittest.TestCase):
 
         self.start(script)
         self.assertTrue(wait_until(lambda: self.state() == icd.REJECTED))
-        self.assertIn("EIO", self.client.stats()["detail"])
+        # viewer-fault F5: 거절한 명령이 START임을 보인다(CONFIG 거절은 "설정을 거부함" 그대로).
+        self.assertEqual(self.client.stats()["detail"], "보드가 START를 거부함: EIO (-5)")
+        self.assertEqual(self.client.stats()["board_fault_status"], 0)
 
     def test_ack_for_other_command_is_format_error(self):
         def script(link, session):
@@ -922,6 +929,80 @@ class ClientTest(unittest.TestCase):
         stats = client.stats()
         self.assertEqual((stats["state"], stats["reason"], stats["detail"]),
                          (icd.STOPPED, "보드가 전송을 끝냄", "보드가 전송을 끝냄"))
+        self.assertEqual(stats["board_fault_status"], 0)
+
+    # ---- viewer-fault: 보드가 장애로 전송을 끝냄(STOP을 보내기 전의 ACK(STOP), status ≠ 0) --------------
+    # 팀 펌웨어 소스(aa2e848)에서 읽은 경우: 수집 경로 넘침, DMA 보충 늦음, 0.5초 무진행, 64 MiB 링 가득 -> −5.
+    # 보드에서 본 것이 아니다. ICD v1.0은 ACK(STOP)의 status ≠ 0을 정하지 않았다(docs/interface.md 5, 6번).
+
+    def check_board_fault(self, status, name):
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.data(PKT)
+            link.ack(sdrp.T_STOP, status)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: not client.running()))
+        time.sleep(0.5)                          # 다시 접속했다면 이 사이에 접속이 는다(RECONNECT_S 0.1)
+        stats = client.stats()
+        reason = "보드가 장애로 전송을 끝냄: {} ({})".format(name, status)
+        self.assertEqual((stats["state"], stats["reason"], stats["detail"]), (icd.STOPPED, reason, reason))
+        self.assertEqual((stats["link_errors"], stats["unverified_gaps"], stats["format_errors"], stats["connects"]),
+                         (0, 0, 0, 1))
+        self.assertEqual((stats["samples"], stats["data_msgs"], stats["lost_samples"]), (2 * PKT, 2, 0))
+        self.assertEqual(stats["board_fault_status"], status)
+        self.assertEqual(self.board.sessions, 1)
+        self.assertEqual([item[0] for item in self.board.links[0].received], [sdrp.T_CONFIG, sdrp.T_START])
+        np.testing.assert_array_equal(client.latest(2 * PKT), ramp(0, 2 * PKT)[:, 0, :])   # 받아 둔 샘플은 그대로다
+
+    def test_f1_board_ends_with_fault(self):
+        self.check_board_fault(sdrp.ST_EIO, "EIO")
+
+    def test_f3_board_ends_with_unknown_status(self):
+        self.check_board_fault(-7, "알 수 없는 오류")
+
+    def test_f3_board_ends_with_other_known_status(self):
+        # 이유 글자는 status의 값에 따라 가르지 않는다(설계 "승인 때 확인할 것").
+        self.check_board_fault(sdrp.ST_EINVAL, "EINVAL")
+
+    def test_f2_board_fault_as_stop_is_requested(self):
+        # 정지 요청과 거의 같은 때 보드가 ACK(STOP, −5)를 먼저 보냄(STOP을 보내기 전에 도착).
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            time.sleep(0.5)
+            self.client.stop(timeout=0)
+            link.ack(sdrp.T_STOP, sdrp.ST_EIO)
+            link.wait_closed()
+
+        client = self.race_client(script)
+        self.assertTrue(wait_until(lambda: not client.running(), 8.0))
+        stats = client.stats()
+        self.assertEqual(stats["state"], icd.STOPPED)
+        self.assertEqual(stats["reason"], "정지 요청 중 보드가 장애로 전송을 끝냄: EIO (-5)")
+        self.assertEqual((stats["link_errors"], stats["unverified_gaps"], stats["format_errors"], stats["connects"]),
+                         (0, 0, 0, 1))
+        self.assertEqual(stats["board_fault_status"], sdrp.ST_EIO)
+        self.assertEqual(self.board.sessions, 1)
+        self.assertEqual([item[0] for item in self.board.links[0].received], [sdrp.T_CONFIG, sdrp.T_START])
+
+    def test_f7_fault_status_is_zero_otherwise(self):
+        # 보드가 status 0으로 끝냈거나 요청한 정지의 ACK(STOP)이 오류여도 board_fault_status는 0이다.
+        def script(link, _session):
+            link.handshake()
+            link.data(0)
+            link.wait_stop()
+            link.ack(sdrp.T_STOP, sdrp.ST_EIO)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["samples"] == PKT))
+        self.assertTrue(client.stop())
+        stats = client.stats()
+        self.assertEqual((stats["state"], stats["reason"]), (icd.STOPPED, "ACK(STOP) 받음, status EIO (-5)"))
+        self.assertEqual(stats["board_fault_status"], 0)
 
     def test_notice_and_reason(self):
         # 안내 글자(notice: 접속 중인 주소)와 끝난 이유(reason)를 나눠 보관한다. detail은 reason, 없으면 notice.

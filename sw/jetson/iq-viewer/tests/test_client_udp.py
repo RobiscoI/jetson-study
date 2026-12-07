@@ -512,6 +512,53 @@ class UdpClientTest(UdpTestBase):
         self.assertEqual((stats["samples"], stats["udp_after_stop"], stats["udp_lost"]), (3 * PKT, 0, 0))
         np.testing.assert_array_equal(client.latest(3 * PKT), blocks(0, PKT, 2 * PKT))
 
+    def test_f4_board_ends_with_fault(self):
+        """viewer-fault F4: UDP 모드에서 보드가 ACK(STOP, −5)를 TCP로 보내 끝냄. 형식 오류가 아니라 "정지"이고
+        다시 접속하지 않는다. ACK 앞뒤의 데이터그램은 C15와 같이 다룬다. 팀 보드는 UDP를 지원하지 않으므로
+        이 경우는 시험용 보드에서만 난다."""
+        def script(link, _session):
+            link.handshake()
+            link.udp_data(0, 0)
+            link.udp_data(1, PKT)
+            link.ack(sdrp.T_STOP, sdrp.ST_EIO)
+            time.sleep(0.05)
+            link.udp_data(2, 2 * PKT)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: not client.running()))
+        time.sleep(0.5)
+        stats = client.stats()
+        self.assertEqual((stats["state"], stats["reason"]),
+                         (icd.STOPPED, "보드가 장애로 전송을 끝냄: EIO (-5)"))
+        self.assertEqual((stats["samples"], stats["udp_after_stop"], stats["udp_lost"]), (3 * PKT, 0, 0))
+        self.assertEqual((stats["link_errors"], stats["unverified_gaps"], stats["format_errors"], stats["connects"]),
+                         (0, 0, 0, 1))
+        self.assertEqual(stats["board_fault_status"], sdrp.ST_EIO)
+        self.assertEqual(self.board.sessions, 1)
+        np.testing.assert_array_equal(client.latest(3 * PKT), blocks(0, PKT, 2 * PKT))
+
+    def test_f7_other_ack_while_receiving_is_format_error(self):
+        """viewer-fault F7(UDP): 수신 중 TCP로 STOP이 아닌 명령의 ACK(START, −5)가 오면 지금처럼 형식 오류로
+        세고 다시 접속한다. 장애 종료(board_fault_status)로 보지 않는다. (icd-checker 권고 5로 더함)"""
+        def script(link, session):
+            link.handshake()
+            link.udp_data(0, 0)
+            if session == 1:
+                assert wait_until(lambda: self.client.stats()["samples"] == PKT)
+                link.ack(sdrp.T_START, sdrp.ST_EIO)
+                link.wait_closed()
+                return
+            link.wait_stop()
+            link.ack(sdrp.T_STOP)
+            link.wait_closed()
+
+        client = self.start(script)
+        self.assertTrue(wait_until(lambda: client.stats()["stream_id"] == 2 and client.stats()["stream_samples"] == PKT))
+        stats = client.stats()
+        self.assertEqual((stats["format_errors"], stats["connects"], stats["board_fault_status"]), (1, 2, 0))
+        self.assertEqual(stats["state"], icd.RECEIVING)
+
     def test_c16_udp_silence_reconnects(self):
         """C16: UDP만 멈추고 TCP는 열어 둠 -> 무응답으로 다시 접속(FR-18). UDP가 오는 동안은 끊지 않는다."""
         def script(link, session):

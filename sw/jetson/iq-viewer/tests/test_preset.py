@@ -298,9 +298,8 @@ class PresetOnFwBoardTest(BoardCase):
         self.assertTrue(wait_until(lambda: self.state() == icd.REJECTED))
         self.assertTrue(wait_until(lambda: not client.running()))
         stats = client.stats()
-        # START가 거절돼도 이유의 글자는 CONFIG 거절과 같은 "설정을 거부함"이다(지금 동작. 어느 명령인지는 가리지 않는다).
-        for part in ("설정을 거부함", "EIO", "-5"):
-            self.assertIn(part, stats["detail"])
+        # viewer-fault F5(FR-13 (2)): 거절한 명령이 START임을 보인다. 상태 이름은 "설정 거부" 그대로다.
+        self.assertEqual(stats["detail"], "보드가 START를 거부함: EIO (-5)")
         self.assertEqual(len(self.board.lines("ICD_CONFIG ")), 1)
         self.assertEqual(self.board.lines("ICD_START "), [])                 # 서버는 거절한 START를 시작 줄로 적지 않는다
         self.assertIn("거부된 설정: 중심 915.000000 MHz, 2.56 MS/s", view.state_text(stats))
@@ -342,31 +341,51 @@ class PresetOnFwBoardTest(BoardCase):
         self.assertEqual(self.board.failures, [])
 
     def test_v10_board_ends_with_fault(self):
-        # 요구사항에 없는 경우. 고치지 않고 지금 동작을 적어 둔다(measurements.md "발견한 것").
-        # 보드가 수신 장애로 ACK(STOP, −5)를 보내 전송을 끝내면 표시기는 이것을 형식 오류로 세고 "연결 끊김"이
-        # 된 뒤 다시 접속해 CONFIG와 START를 다시 보낸다. 이유 글자에 cmd_type 0x12와 status -5가 보인다.
+        # viewer-fault F1(FR-13 (1)). 보드가 수신 장애로 ACK(STOP, −5)를 보내 전송을 끝내면 표시기는 멈추고
+        # 이유를 보인다. 형식 오류로 세지 않고 다시 접속하지 않는다. (viewer-preset 때는 형식 오류로 세고
+        # 다시 접속하는 동작을 적어 둔 시험이었다.)
         self.board = BoardThread(fault_after=5)
         client = self.start(board_args(self.board.port))
-        self.assertTrue(wait_until(lambda: client.stats()["connects"] >= 3))
-        self.assertTrue(client.running())
-        seen = []
-        wait_until(lambda: seen.append(client.stats()) or seen[-1]["state"] == icd.LOST, timeout=3.0)
-        stats = seen[-1]
-        self.assertEqual(stats["state"], icd.LOST)
-        for part in ("형식 오류", "예상하지 않은 ACK", "0x12", "status -5"):
-            self.assertIn(part, stats["detail"])
-        self.assertNotIn("EIO", stats["detail"])                             # 이름(EIO)은 붙지 않는다
-        self.assertGreaterEqual(stats["format_errors"], 2)
-        self.assertEqual(stats["link_errors"], 0)
-        self.assertTrue(client.stop())
+        self.assertTrue(wait_until(lambda: not client.running()))
+        time.sleep(1.0)                          # 다시 접속했다면 이 사이에 접속이 는다(RECONNECT_S 0.1)
         stats = client.stats()
-        faults = len(self.board.lines("ICD_FAULT "))
-        self.assertGreaterEqual(faults, 3)
-        # 접속마다 DATA 5개. 정지를 요청한 때 받던 접속은 5개를 다 세지 않았을 수 있다.
-        self.assertGreaterEqual(stats["data_msgs"], 5 * (faults - 1))
-        self.assertLessEqual(stats["data_msgs"], 5 * len(self.board.lines("ICD_START ")))
-        self.assertEqual(stats["lost_samples"], 0)
-        self.assertGreaterEqual(len(self.board.lines("ICD_START ")), 3)
+        self.assertEqual(stats["state"], icd.STOPPED)
+        self.assertEqual(stats["detail"], "보드가 장애로 전송을 끝냄: EIO (-5)")
+        self.assertEqual(view.state_text(stats), "정지 | 보드가 장애로 전송을 끝냄: EIO (-5)")
+        self.assertEqual((stats["format_errors"], stats["link_errors"], stats["unverified_gaps"], stats["connects"]),
+                         (0, 0, 0, 1))
+        self.assertEqual((stats["data_msgs"], stats["samples"], stats["lost_samples"]), (5, 5 * 4096, 0))
+        self.assertEqual(stats["board_fault_status"], sdrp.ST_EIO)
+        self.assertEqual(len(self.board.lines("ICD_CONNECT ")), 1)
+        self.assertEqual(len(self.board.lines("ICD_START ")), 1)
+        self.assertEqual(len(self.board.lines("ICD_FAULT ")), 1)
+
+    def test_f6_exit_code_and_summary_on_fault(self):
+        self.board = BoardThread(fault_after=5)
+        code, summary, text = run_main(["--preset", "board", "--host", "127.0.0.1", "--port", str(self.board.port),
+                                        "--no-gui", "--duration", "10"])   # 끝나지 않으면 10초에 멈춘다(그때는 4가 아니다)
+        self.assertEqual(code, 4, text)
+        self.assertEqual((summary["state"], summary["board_fault_status"]), (icd.STOPPED, sdrp.ST_EIO))
+        self.assertEqual(summary["detail"], "보드가 장애로 전송을 끝냄: EIO (-5)")
+        self.assertEqual((summary["samples_per_ch"], summary["format_errors"], summary["connects"]), (5 * 4096, 0, 1))
+
+    def test_f6_exit_codes(self):
+        # 차례는 2(설정 거부), 4(보드가 장애로 끝냄), 3(샘플을 하나도 받지 못함), 0. 샘플을 받기 전에 장애로
+        # 끝나도 4다.
+        base = dict(state=icd.STOPPED, samples_per_ch=100, board_fault_status=0)
+        self.assertEqual(cli.exit_code(base), 0)
+        self.assertEqual(cli.exit_code(dict(base, samples_per_ch=0)), 3)
+        self.assertEqual(cli.exit_code(dict(base, board_fault_status=-5)), 4)
+        self.assertEqual(cli.exit_code(dict(base, board_fault_status=-5, samples_per_ch=0)), 4)
+        self.assertEqual(cli.exit_code(dict(base, state=icd.REJECTED, samples_per_ch=0)), 2)
+        self.assertEqual(cli.exit_code(dict(state=icd.STOPPED, samples_per_ch=0)), 3)    # 창에서 시작하지 않고 닫음
+
+    def test_f6_normal_run_has_zero_fault_status(self):
+        self.board = BoardThread()
+        code, summary, text = run_main(["--preset", "board", "--host", "127.0.0.1", "--port", str(self.board.port),
+                                        "--no-gui", "--duration", "2"])
+        self.assertEqual(code, 0, text)
+        self.assertEqual(summary["board_fault_status"], 0)
 
 
 @unittest.skipUnless(HAVE_QT, "PyQt5 또는 pyqtgraph가 없음(젯슨에서 돈다)")

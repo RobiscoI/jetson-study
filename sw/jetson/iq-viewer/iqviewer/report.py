@@ -58,7 +58,8 @@ def summarize(args, client, elapsed, extra=None):
         summary = {"state": "정지", "detail": "시작하지 않음", "elapsed_s": round(elapsed, 3),
                    "fc_hz": args.fc, "fs_hz": args.fs, "ch_mask": args.ch_mask, "pkt_samples": args.pkt_samples,
                    "samples_per_ch": 0, "bytes": 0, "data_msgs": 0, "lost_samples": 0, "order_errors": 0,
-                   "unverified_gaps": 0, "format_errors": 0, "link_errors": 0, "connects": 0, "tones": []}
+                   "unverified_gaps": 0, "format_errors": 0, "link_errors": 0, "connects": 0, "tones": [],
+                   "board_fault_status": 0}
         summary.update(_udp_summary({}, None, getattr(args, "transport", "tcp").upper()))
         summary.update(process_usage())
         summary.update(extra or {})
@@ -77,6 +78,9 @@ def summarize(args, client, elapsed, extra=None):
         "unverified_gaps": stats["unverified_gaps"], "stream_id": stats["stream_id"],
         "format_errors": stats["format_errors"], "link_errors": stats["link_errors"],
         "connects": stats["connects"], "tones": [],
+        # STOP을 보내기 전에 보드가 ACK(STOP, status ≠ 0)으로 끝냈으면 그 status, 아니면 0(FR-13). 요약을 만든
+        # 때의 값이다(명령줄은 정지하기 전에 요약을 만든다).
+        "board_fault_status": stats.get("board_fault_status", 0),
     }
     summary.update(_udp_summary(stats, client, "TCP"))
     for index, channel in enumerate(client.channels):

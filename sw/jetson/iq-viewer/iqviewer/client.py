@@ -17,8 +17,9 @@ import sdrp
 import sdrp_udp
 
 # 상태 이름. 화면과 출력에 그대로 쓴다.
-STOPPED = "정지"                    # 시작 전, 사용자가 정지해 ACK(STOP)을 받음(status가 0이 아니면 이유에 적음), 보드가 전송을 끝냄,
-                                    # 정지를 요청했으나 STOP을 보내기 전에 끝남(이유에 "정지 요청 중 ..."을 적음)
+STOPPED = "정지"                    # 시작 전, 사용자가 정지해 ACK(STOP)을 받음(status가 0이 아니면 이유에 적음), 보드가 전송을 끝냄
+                                    # (status가 0이 아니면 "보드가 장애로 전송을 끝냄"), 정지를 요청했으나 STOP을 보내기 전에
+                                    # 끝남(이유에 "정지 요청 중 ..."을 적음)
 STOPPED_NO_ACK = "정지(ACK 없음)"   # 사용자가 정지했으나 ACK(STOP)을 받지 못하고 끝남(기한, 보드가 닫음, 형식 오류)
 CONNECTING = "접속 중"
 DISCONNECTED = "연결 안 됨"         # 이번 시작 뒤 한 번도 수신하지 못함
@@ -150,6 +151,10 @@ class IcdClient(object):
         self._stats = dict(state=STOPPED, notice="", reason="", connects=0, samples=0, bytes=0,
                            data_msgs=0, lost_samples=0, order_errors=0, format_errors=0,
                            link_errors=0, stream_samples=0, unverified_gaps=0, stream_id=0)
+        # 표시기가 STOP을 보내기 전에 보드가 ACK(STOP, status ≠ 0)으로 전송을 끝냈으면 그 status(작업
+        # 261205-board-rx FR-13. [정지]를 눌렀으나 STOP을 보내기 전이었던 경우도 든다). 그런 일이 없었으면 0.
+        # STOP을 보낸 뒤의 ACK(STOP)은 STOP의 답으로 보므로 status가 0이 아니어도 여기에 넣지 않는다.
+        self._stats["board_fault_status"] = 0
         # UDP 모드의 통계(작업 261205 FR-22). TCP 모드에서도 같은 키가 있다(값은 0이나 빈 글자).
         # transport, transport_note, udp_port는 지금(또는 마지막) 스트림의 것이다. 접속 전은 "-", "", 0.
         self._stats.update(transport_req=transport.upper(), transport="-", transport_note="", udp_port=0,
@@ -381,7 +386,7 @@ class IcdClient(object):
         self._stop_sent = False
         self._set(CONFIGURING)
 
-        use_udp, note, what = False, self._fallback_note, "설정을"
+        use_udp, note, what = False, self._fallback_note, "설정을"   # what: 거절된 명령(이유 글자에 넣는다)
         try:
             self._send(sdrp.T_CONFIG, sdrp.pack_config(**self.config))
             status = self._expect_ack(sdrp.T_CONFIG)
@@ -396,6 +401,8 @@ class IcdClient(object):
             if status == sdrp.ST_OK:
                 self._send(sdrp.T_START, sdrp.START.pack(0))
                 status = self._expect_ack(sdrp.T_START)
+                if status != sdrp.ST_OK:
+                    what = "START를"
         except _StopRequested:
             raise _Abort()           # 아직 받기 전이므로 STOP 없이 연결을 닫는다
         if status != sdrp.ST_OK:
@@ -496,7 +503,7 @@ class IcdClient(object):
             return self.UDP_RCVBUF_DEFAULT
 
     def _stream_tcp(self):
-        """TCP 모드의 받기 반복(이전 코드 그대로). 보드가 전송을 끝내면 돌아오고, 그 밖의 끝은 예외."""
+        """TCP 모드의 받기 반복. 보드가 전송을 끝내면(_board_ended, 또는 STOP의 답) 돌아오고, 그 밖의 끝은 예외."""
         expected_first = 0           # first_sample은 START마다 0부터다
         deadline = None
         while True:
@@ -516,8 +523,9 @@ class IcdClient(object):
                 if msg_type != sdrp.T_ACK:
                     raise sdrp.ProtocolError("예상하지 않은 메시지 종류 0x{:02X}".format(msg_type))
                 cmd_type, status = sdrp.unpack_ack(bytes(self._view[16:16 + length]))
-                # ACK(STOP)만 받는다. STOP을 보내기 전(보드가 전송을 끝냄)에는 status 0만 받는다.
-                if cmd_type != sdrp.T_STOP or (status != sdrp.ST_OK and not self._stop_sent):
+                # ACK(STOP)만 받는다. STOP을 보내기 전에 온 것은 보드가 전송을 끝냈다는 알림이다(status가 0이
+                # 아니면 장애로 끝낸 것, _board_ended).
+                if cmd_type != sdrp.T_STOP:
                     raise sdrp.ProtocolError(
                         "예상하지 않은 ACK: cmd_type 0x{:02X}, status {}".format(cmd_type, status))
             except _StopRequested:
@@ -532,9 +540,7 @@ class IcdClient(object):
                     raise _StopNoAck("STOP 뒤 형식 오류: {}".format(error))
                 raise
             if not self._stop_sent:
-                if self._stop.is_set():          # 정지 요청과 엇갈림: STOP을 보내기 전에 ACK(STOP, 0)이 옴((3))
-                    self._stop_end = (STOPPED, "정지 요청 중 보드가 전송을 끝냄")
-                self._set(STOPPED, reason="보드가 전송을 끝냄")
+                self._board_ended(status)
                 return
             if status == sdrp.ST_OK:
                 self._stop_end = (STOPPED, "ACK(STOP) 받음")
@@ -575,7 +581,7 @@ class IcdClient(object):
                         raise sdrp.ProtocolError(
                             "UDP 모드에서 TCP로 예상하지 않은 메시지 종류 0x{:02X}가 옴".format(msg_type))
                     cmd_type, status = sdrp.unpack_ack(bytes(self._view[16:16 + length]))
-                    if cmd_type != sdrp.T_STOP or (status != sdrp.ST_OK and not self._stop_sent):
+                    if cmd_type != sdrp.T_STOP:
                         raise sdrp.ProtocolError(
                             "예상하지 않은 ACK: cmd_type 0x{:02X}, status {}".format(cmd_type, status))
                     self._udp_tail(state)
@@ -600,9 +606,7 @@ class IcdClient(object):
                     raise _StopNoAck("STOP 뒤 형식 오류: {}".format(error))
                 raise
         if not self._stop_sent:
-            if self._stop.is_set():
-                self._stop_end = (STOPPED, "정지 요청 중 보드가 전송을 끝냄")
-            self._set(STOPPED, reason="보드가 전송을 끝냄")
+            self._board_ended(status)
             return
         if status == sdrp.ST_OK:
             self._stop_end = (STOPPED, "ACK(STOP) 받음")
@@ -610,6 +614,28 @@ class IcdClient(object):
             self._stop_end = (STOPPED, "ACK(STOP) 받음, status {} ({})".format(
                 sdrp.STATUS_NAME.get(status, "알 수 없는 오류"), status))
         raise _Abort()
+
+    def _board_ended(self, status):
+        """STOP을 보내기 전에 ACK(STOP)을 받았다: 보드가 스스로 전송을 끝냈다. TCP와 UDP가 함께 쓴다.
+
+        ICD v1.0은 ACK를 "명령 결과 또는 스트림 종료 통보"로, ACK(STOP)을 "스트림 종료. 자동 종료 때에도
+        cmd_type = STOP인 ACK를 보낸다"로 적는다. STOP을 보내지 않았으므로 스트림 종료 통보로 읽는다.
+        status가 0이 아닌 경우는 ICD가 정하지 않았다(docs/interface.md "팀에 확인할 것" 5, 6). 팀 펌웨어의
+        소스(aa2e848)는 수신 장애(수집 경로 넘침, DMA 보충 늦음, 0.5초 무진행, 64 MiB 링 가득) 때 −5를
+        보낸다(소스를 읽은 것, 보드에서 본 것이 아님). 형식 오류·연결 오류·미확인 구간으로 세지 않고
+        끝난 상태는 "정지", 이유에 오류 이름과 값을 적는다. 돌아가면 _run이 다시 접속하지 않고 끝낸다
+        (작업 261205-board-rx FR-13, 사용자 결정 2026-12-07).
+        """
+        if status == sdrp.ST_OK:
+            reason = "보드가 전송을 끝냄"
+        else:
+            reason = "보드가 장애로 전송을 끝냄: {} ({})".format(
+                sdrp.STATUS_NAME.get(status, "알 수 없는 오류"), status)
+            with self._lock:
+                self._stats["board_fault_status"] = status
+        if self._stop.is_set():      # 정지 요청과 엇갈림: STOP을 보내기 전에 ACK(STOP)이 옴((3))
+            self._stop_end = (STOPPED, "정지 요청 중 " + reason)
+        self._set(STOPPED, reason=reason)
 
     def _udp_tail(self, state):
         """ACK(STOP) 뒤 UDP_TAIL_S 동안 UDP만 더 받는다(제안 8.6). 그사이 다른 일은 하지 않는다."""
