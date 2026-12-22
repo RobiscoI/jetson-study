@@ -202,7 +202,7 @@ class TestConfig(Case):
             self.assertIsNotNone(fw_board.check_config(cfg(**changes)), changes)
 
     def test_gain_db_is_not_checked(self):
-        """이 서버만의 동작: gain_db는 검사하지 않는다(펌웨어는 수동 이득에서 표 밖의 값을 -22로 거절한다)."""
+        """이 서버만의 동작: gain_db는 검사하지 않는다(펌웨어는 수동 이득에서 표보다 높으면 -22, 낮으면 -5로 거절한다)."""
         for gain_db in (-32768, 0, 32767):
             self.assertIsNone(fw_board.check_config(cfg(gain_db=gain_db)))
 

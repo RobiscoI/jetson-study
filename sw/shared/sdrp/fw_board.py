@@ -10,7 +10,7 @@ Python 3.6 문법과 표준 라이브러리, sdrp.py만 쓴다. Windows PC(3.12)
   vivado_project/sdr/vitis/sdr/src/icd_server.c, rx_config.h, rx_config.c, icd_protocol.h
 소스를 읽고 동작과 콘솔 줄의 이름을 옮긴 것이고(코드를 복사하지 않음) 보드에서 확인한 것이 아니다.
 아래의 "펌웨어는 ..."은 모두 그 소스를 읽은 내용이다. 팀 소스가 바뀌면 이 파일도 맞춘다.
-팀 저장소(비공개)의 최상위에 LICENSE 파일은 없다.
+팀 저장소(공개, 2026-12-23 확인)의 최상위에 LICENSE 파일은 없다.
 
 따르는 것
   - 헤더 검사(식별자, 버전, 예약 칸 0, seq, payload_len <= 64). 틀리면 ACK 없이 접속을 끊는다(RST).
@@ -40,6 +40,7 @@ Python 3.6 문법과 표준 라이브러리, sdrp.py만 쓴다. Windows PC(3.12)
     가장 많이 밀린 양을 요약 줄에 적는다. 받는 쪽이 30초 동안 아무것도 받지 않으면 접속을 끊는다
     (이 서버만의 동작).
   - 라디오가 실제로 적용한 샘플률과 요청값의 차이, 수신 시작 때 버리는 블록, 포트 5001/5002.
+  - 멈추는 중에 온 CONFIG, START에 펌웨어가 어떻게 답하는지(읽은 기록이 없다). 이 서버는 쉬는 중처럼 처리한다.
   - START의 -5와 수신 장애는 저절로 나지 않는다. --fail-start, --fault-after로 일부러 낸다.
     --fail-start는 "라디오가 준비 안 됨, 5002가 쓰는 중"을 본뜬 것이라 설정이 남는다(펌웨어에서 5001이
     설정을 바꾼 경우는 설정도 지워져 다음 START가 -22다. 이 경우는 흉내 내지 않는다).
@@ -77,7 +78,8 @@ FAULT_TIMEOUT = 8                # 펌웨어의 FAULT_TIMEOUT. --fault-after가 
 STALL_TIMEOUT_S = 30.0           # 받는 쪽이 이만큼 아무것도 받지 않으면 접속을 끊는다(이 서버의 동작. 펌웨어에는 없음)
 IDLE_WAIT_S = 0.2
 
-# fw: 팀 펌웨어(rx_config.h). icd: ICD 전체 범위(fc, fs, bw는 참조 모의 보드 board_sim.py와 같은 값).
+# fw: 팀 펌웨어(rx_config.h). icd: 참조 모의 보드 board_sim.py의 범위(fc, fs, bw). 이름과 달리 ICD가 정한 값이 아니다
+# (ICD v1.0은 fs_hz, bw_hz의 범위를 정하지 않는다).
 # bw_max가 None이면 fs. pkt_samples 상한은 둘 다 65536이다.
 LIMITS = {
     "fw": {"fc": (70000000, 6000000000), "fs_min": 2560000, "fs_max": 25600000, "fs_max_2r": 12800000,
@@ -106,7 +108,7 @@ class Options(object):
 
 
 def check_config(cfg, limits="fw"):
-    """CONFIG 값의 범위 검사. 통과하면 None, 아니면 이유 문자열. 펌웨어의 apply_config()와 같은 조건이다."""
+    """CONFIG 값의 범위 검사. 통과하면 None, 아니면 이유 문자열. 펌웨어의 apply_config()와 같은 조건이다(gain_db 제외)."""
     lim = LIMITS[limits]
     if not lim["fc"][0] <= cfg["fc_hz"] <= lim["fc"][1]:
         return "fc_hz는 {}-{}".format(*lim["fc"])
@@ -504,7 +506,7 @@ def main(argv=None):
     parser.add_argument("--block-bytes", type=int, default=BLOCK_BYTES, help="내보내는 단위(펌웨어의 DMA 블록)")
     parser.add_argument("--amp", type=int, default=1024, help="RX1 진폭(RX2는 절반). 1-2047")
     parser.add_argument("--limits", choices=sorted(LIMITS), default="fw",
-                        help="fw: 팀 펌웨어의 범위. icd: ICD 전체 범위(보드 조건이 아님)")
+                        help="fw: 팀 펌웨어의 범위. icd: 참조 모의 보드의 범위(ICD가 정한 값도 보드 조건도 아님)")
     parser.add_argument("--fail-start", type=int, default=0, help="처음 N번의 START에 -5로 답한다")
     parser.add_argument("--fault-after", type=int, default=0, help="DATA를 N개 보낸 뒤 ACK(STOP, -5)로 끝낸다")
     parser.add_argument("--once", action="store_true", help="첫 접속이 끝나면 프로그램을 끝낸다")

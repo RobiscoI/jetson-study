@@ -37,12 +37,12 @@ PC와 젯슨이 함께 쓰는 Python 코드와 시험 벡터입니다. 통신 �
 
 `fw_board.py`, `rx_rate.py`, `tests/test_fw_board.py`는 **이 저장소에서 만든 파일**입니다(작업 261205-board-rx). `sdrp.py`를 불러 쓰고 고치지 않습니다. Python 3.6 문법과 표준 라이브러리만 써서 PC와 젯슨에서 같은 파일이 돕니다.
 
-- 본뜬 것: 팀 SDR 저장소 `origin/main` `aa2e848`(2026-12-06)의 `vivado_project/sdr/vitis/sdr/src/icd_server.c`, `rx_config.h`, `rx_config.c`, `icd_protocol.h`. **소스를 읽고 동작과 콘솔 줄의 이름을 옮긴 것이고(코드를 복사하지 않음) 보드에서 확인한 것이 아닙니다.** 팀 저장소(비공개)의 최상위에 LICENSE 파일은 없습니다. 이 서버로 통과한 결과를 "보드에서 됨"으로 적지 않습니다. 팀 소스가 바뀌면 이 파일도 맞춥니다.
+- 본뜬 것: 팀 SDR 저장소 `origin/main` `aa2e848`(2026-12-06)의 `vivado_project/sdr/vitis/sdr/src/icd_server.c`, `rx_config.h`, `rx_config.c`, `icd_protocol.h`. **소스를 읽고 동작과 콘솔 줄의 이름을 옮긴 것이고(코드를 복사하지 않음) 보드에서 확인한 것이 아닙니다.** 팀 저장소(공개, 2026-12-23 확인)의 최상위에 LICENSE 파일은 없습니다. 이 서버로 통과한 결과를 "보드에서 됨"으로 적지 않습니다. 팀 소스가 바뀌면 이 파일도 맞춥니다.
 - 통신 형식은 SDR ICD v1.0 그대로입니다. 새 메시지나 필드는 없습니다.
 
 ```bash
 python fw_board.py --bind 127.0.0.1 --port 5000              # 보드 조건(기본)
-python fw_board.py --limits icd --no-pace --once             # ICD 전체 범위, 최대 속도, 첫 접속 뒤 끝냄
+python fw_board.py --limits icd --no-pace --once             # 참조 모의 보드의 범위, 최대 속도, 첫 접속 뒤 끝냄
 python rx_rate.py --host 127.0.0.1 --fs 2560000 --duration 10
 python -m unittest discover -s sw/shared/sdrp/tests -v       # 저장소 최상위에서
 ```
@@ -53,7 +53,7 @@ python -m unittest discover -s sw/shared/sdrp/tests -v       # 저장소 최상�
 | `--no-pace` | 끔 | 샘플률에 맞춰 기다리지 않고 최대 속도로 보냄 |
 | `--block-bytes` | 262144 | 내보내는 단위(펌웨어의 DMA 블록 256 KiB) |
 | `--amp` | 1024 | RX1 진폭(RX2는 절반). 1–2047 |
-| `--limits` | `fw` | `fw`: 팀 펌웨어의 범위. `icd`: ICD 전체 범위(샘플률 1 S/s–61.44 MS/s). `icd`로 잰 것은 보드 조건이 아님 |
+| `--limits` | `fw` | `fw`: 팀 펌웨어의 범위. `icd`: 참조 모의 보드(`board_sim.py`)의 범위(샘플률 1 S/s–61.44 MS/s). 이름과 달리 ICD가 정한 값이 아님. `icd`로 잰 것은 보드 조건이 아님 |
 | `--fail-start N` | 0 | 처음 N번의 START에 −5로 답함 |
 | `--fault-after N` | 0 | DATA를 N개 보낸 뒤 ACK(STOP, −5)로 끝냄 |
 | `--once` | 끔 | 첫 접속이 끝나면 프로그램을 끝냄 |
@@ -78,7 +78,7 @@ python -m unittest discover -s sw/shared/sdrp/tests -v       # 저장소 최상�
 흉내 내지 않는 것:
 
 - RF, 이득, 잡음. `fc_hz`, `bw_hz`는 범위만 검사합니다.
-- `gain_db`의 범위. 펌웨어 소스로는 수동 이득(`gain_mode` 0)에서 라디오 드라이버의 이득 표 밖이면 −22입니다. 이 서버는 어떤 값에도 0으로 답합니다.
+- `gain_db`의 범위. 펌웨어 소스로는 수동 이득(`gain_mode` 0)에서 라디오 드라이버의 이득 표보다 높으면 −22, 낮으면 되읽은 값이 달라 −5입니다. 이 서버는 어떤 값에도 0으로 답합니다.
 - CONFIG의 −5(펌웨어: 라디오 적용이나 되읽기 실패, 포트 5002가 수신 중).
 - 64 MiB 링이 차서 멈추는 것(펌웨어 소스로는 ACK(STOP, −5)로 끝냄). 이 서버는 받는 쪽이 느리면 기다렸다가 몰아 보내고, 가장 많이 밀린 양을 요약 줄의 `max_backlog_bytes`에 적습니다. 64 MiB를 넘었으면 `ring_would_overflow`가 참입니다(참고 표시). 받는 쪽이 30초 동안 아무것도 받지 않으면 접속을 끊습니다(이 서버만의 동작).
 - 라디오가 실제로 적용한 샘플률과 요청값의 차이, 수신 시작 때 버리는 블록, 포트 5001·5002. START의 −5와 수신 장애는 `--fail-start`, `--fault-after`로만 납니다. `--fail-start`는 설정을 남깁니다(펌웨어에서 포트 5001이 설정을 바꾼 경우는 설정도 지워져 다음 START가 −22인데, 이 경우는 흉내 내지 않습니다). `--fault-after`가 내는 줄의 장애 값 `0x00000008`은 정해 둔 값입니다.

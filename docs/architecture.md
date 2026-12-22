@@ -4,7 +4,7 @@
 
 - 상태(2026-12-05): 작업 단위 여섯 개를 구현했습니다. B1 `stream-skeleton`(가상 보드, CW 톤, 스펙트럼 창), B2 `sg-signals`(신호 생성)와 `sg-app`(SG 화면), B3 `viewer-core`와 `viewer-mod`(젯슨 표시기), B4 `sg-scpi`(SG 원격 명령). 시험한 범위는 단위마다 다릅니다(PC 안, 젯슨 안, PC ↔ 젯슨 USB 구간. 원격 명령은 PC 안에서만). 전체 빌드·시험(3.5)과 운영 단계(4)는 아직입니다. 결과는 단위마다 `aidlc/intents/261203-matlab-sg-jetson/construction/<단위>/measurements.md`에 있습니다.
 - UDP DATA(실험 기능, 팀에 제안한 ICD 확장): 작업 `261205-udp-data`에서 형식(`sdrp-udp`), 표시기의 UDP 수신(`viewer-udp`), SG의 UDP 송신(`sg-udp`)을 만들었습니다(2026-12-05–07). 기본은 TCP이고 아래 그림은 TCP 모드입니다. 결과는 `aidlc/intents/261205-udp-data/construction/<단위>/measurements.md`에 있습니다.
-- 실제 보드 수신 준비: 작업 `261205-board-rx`에서 보드 흉내 서버(`fw-board`), 표시기의 보드 프리셋(`viewer-preset`)과 묶음(`viewer-bundle`), SG 실행 파일(`sg-exe`), 보드 연결 절차서를 만들고 있습니다(2026-12-05–07). 보드로는 아직 시험하지 않았고, 유선 랜 쪽 측정과 SG 실행 파일을 젯슨 표시기에 붙이는 확인이 남아 있습니다. 결과는 `aidlc/intents/261205-board-rx/construction/<단위>/measurements.md`에 있습니다. 아래 "실제 보드와의 관계"를 봅니다.
+- 실제 보드 수신 준비: 작업 `261205-board-rx`에서 보드 흉내 서버(`fw-board`), 표시기의 보드 프리셋(`viewer-preset`)과 묶음(`viewer-bundle`), SG 실행 파일(`sg-exe`), 보드 연결 절차서를 만들고 있습니다(2026-12-05–07). 보드로는 아직 시험하지 않았고, 유선 랜 쪽 측정이 남아 있습니다. SG 실행 파일은 2026-12-08에 젯슨 표시기에 붙여 확인했습니다(USB 네트워크, 합성 신호). 결과는 `aidlc/intents/261205-board-rx/construction/<단위>/measurements.md`에 있습니다. 아래 "실제 보드와의 관계"를 봅니다.
 - 근거: [`aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md`](aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md), UDP 모드는 [`aidlc/intents/261205-udp-data/inception/decisions.md`](aidlc/intents/261205-udp-data/inception/decisions.md)
 - 데이터 형식: [`interface.md`](interface.md)
 
