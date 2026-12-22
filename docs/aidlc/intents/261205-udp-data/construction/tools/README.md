@@ -16,6 +16,7 @@
 | `jrun.sh` | 젯슨 | 4.2: 표시기를 한 번 돌리고 UDP 커널 셈을 앞뒤로 남긴다(sg-udp 3.4의 G1–G3에서 쓴 것) |
 | `nfr01.sh` | 젯슨 | 4.2 NFR-01·02·11: 1 MS/s 1채널 UDP 30분, 창을 켠 채. 10초마다 메모리·CPU, 60초마다 화면 보호기를 깨움 |
 | `nfr03.sh` | 젯슨 | 4.2 NFR-03·05·06: 한 조건(샘플률, 채널, TCP·UDP, 시간)을 창을 켠 채 한 번 잰다. `nfr01.sh`와 같은 기록(10초마다 메모리·CPU, 60초마다 화면 보호기를 깨움)을 회차 이름을 붙여 남긴다(2026-12-23 사전 지시 동안 더함) |
+| `nfr04.sh` | 젯슨 | 4.2 NFR-04: 표시기를 창을 켠 채 돌리다가 시작 20초 뒤 5초 멈췄다 푼다(SIGSTOP → SIGCONT). 신호를 보낸 시각을 `<이름>.sig`에 남긴다(2026-12-23 사전 지시 동안 더함) |
 | `clock_offset.py` | PC | PC와 젯슨의 시계 차이(FR-21, `docs/environment.md`의 "긴 측정 중의 시각") |
 | `p7_setup.m`, `p7_dump.m`, `nfr_save.m` | PC MATLAB | 4.2: 띄운 `SgApp`에 측정 고리를 달아 스트림마다 SG 통계와 UDP 송신 `timer` 간격을 모으고 JSON으로 남긴다 |
 | `timer_probe.m` | PC MATLAB | `pause(0.005)`의 실제 간격(창이 가려지면 약 16 ms로 늘어남, `docs/environment.md`) |
