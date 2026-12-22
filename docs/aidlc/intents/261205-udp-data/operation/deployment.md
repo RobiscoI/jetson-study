@@ -15,7 +15,7 @@
 | 설치한 패키지 | 없음. 젯슨의 Python 3.6.9, numpy 1.13.3, PyQt5 5.10.1과 사용자 폴더의 pyqtgraph 0.10.0(`~/jetson-study/vendor/python3-pyqtgraph`)을 그대로 쓴다 |
 | 젯슨 시스템 설정 | 바꾸지 않음. `rmem_max` 212,992(01:20:26, 01:22:30에 읽음), `eth0`에 IPv4 주소 없음 |
 
-3.5에서 시험한 코드(`b01e139`, 실제 연결 확인은 `0ef749b`)와 다른 점: 그 뒤 작업 261205-board-rx가 표시기와 `sdrp`를 고쳤다(`viewer-fault`: 보드가 장애로 전송을 끝낼 때의 표시와 START 거절 글자, `viewer-axis`: 워터폴을 끈 화면의 스펙트럼 가로축, `fw_board.py`의 `--backlog-log`와 주석. `git diff --stat 0ef749b 7b00edf`로 12개 파일, 469줄 더하고 62줄 뺌). 이 작업의 UDP 수신 경로(`client.py`)도 그 변경에 들어 있다. 4.2는 이 판으로 잰다.
+3.5에서 시험한 코드(`b01e139`, 실제 연결 확인은 `0ef749b`)와 다른 점: 그 뒤 작업 261205-board-rx가 표시기와 `sdrp`를 고쳤다(`viewer-fault`: 보드가 장애로 전송을 끝낼 때의 표시와 START 거절 글자, `viewer-axis`: 워터폴을 끈 화면의 스펙트럼 가로축, `fw_board.py`의 `--backlog-log`와 주석. `git diff --stat 0ef749b 7b00edf -- sw/jetson/iq-viewer sw/shared/sdrp sw/shared/test-vectors`로 12개 파일, 469줄 더하고 62줄 뺌). 이 작업의 UDP 수신 경로(`client.py`)도 그 변경에 들어 있다. 4.2는 이 판으로 잰다.
 
 ## 수행 절차
 
@@ -57,5 +57,5 @@ UDP 모드는 실험 기능이고 기본값은 TCP다. 표시기를 `--transport
 ## 남은 것과 알아 둘 것
 
 - PC의 `tar`로 옮겨 젯슨의 `run_viewer.sh`에 실행 권한이 붙었다(저장소에서는 일반 파일). `sh run_viewer.sh`로 부르므로 동작은 같다.
-- 젯슨의 `~/jetson-study/sw`는 이 작업과 board-rx 작업이 함께 쓴다. board-rx 세션은 이 폴더를 바꾸지 않고 `output/run-101`, `run-102` 아래의 묶음만 쓴다고 알려 왔다(01:1x).
+- 젯슨의 `~/jetson-study/sw`는 이 작업과 board-rx 작업이 함께 쓴다. board-rx 세션은 이 폴더를 바꾸지 않고 `output/run-101`, `run-102` 아래의 묶음만 쓴다고 알려 왔다(01:16–01:19 사이의 메시지).
 - 실제 연결(SG ↔ 표시기)은 이 단계에서 다시 보지 않았다. 4.2에서 이 판으로 잰다.
