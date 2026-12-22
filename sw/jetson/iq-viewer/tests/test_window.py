@@ -483,7 +483,7 @@ class WindowSmokeTest(unittest.TestCase):
                     expected = ["{:.{}f}".format((915000000 + v) / 1e6, decimals) for v in values]
                     self.assertEqual(strings, expected, (name, fs, spacing))
 
-    # ---- 가로축과 숨은 그래프(작업 261205-board-rx viewer-axis X1–X4) ----------------------------------------
+    # ---- 가로축과 숨은 그래프(작업 261205-board-rx viewer-axis X1–X4, 3.5 X5–X6) ----------------------------------------
     # 고치기 전: pyqtgraph 0.10의 가로축 연결(워터폴 → 스펙트럼)은 범위가 바뀔 때 두 ViewBox의 화면 위치와 폭으로
     # 상대 범위를 맞춘다. 워터폴을 끄면 워터폴이 격자에 놓이지 않아 최상위 창의 기본 크기로 남고, [시작]의
     # _apply_scale()이 스펙트럼 범위를 늘이고 밀었다(젯슨 :0에서 sg 1 MS/s가 914.83–917.50 MHz, run-099).
@@ -544,6 +544,25 @@ class WindowSmokeTest(unittest.TestCase):
         win.resize(win.width() - 200, win.height())
         settle(self.app)
         self.assertEqual(self.x_range(win, view.WATERFALL), [-500000, 500000])
+
+    def test_x5_spectrum_follows_waterfall(self):
+        # X5: 둘 다 켜져 있을 때 워터폴의 범위를 바꾸면 스펙트럼이 따라온다(X2의 반대 방향. 워터폴에서 끌거나 확대할 때).
+        win = self.started(["--preset", "sg", "--graphs", "spectrum,waterfall"])
+        win.plots[view.WATERFALL].setXRange(-100000, 200000, padding=0)
+        settle(self.app)
+        for name in (view.WATERFALL, view.SPECTRUM):
+            self.assertEqual(self.x_range(win, name), [-100000, 200000], name)
+
+    def test_x6_waterfall_on_keeps_zoom(self):
+        # X6: 스펙트럼을 확대해 둔 채 꺼진 워터폴을 켜면 스펙트럼은 그대로이고 워터폴이 그 범위를 물려받는다.
+        win = self.started(["--preset", "sg"])
+        self.assertFalse(win.graphs.enabled[view.WATERFALL])
+        win.plots[view.SPECTRUM].setXRange(-100000, 200000, padding=0)
+        settle(self.app)
+        win.checks[view.WATERFALL].setChecked(True)
+        settle(self.app)
+        for name in (view.SPECTRUM, view.WATERFALL):
+            self.assertEqual(self.x_range(win, name), [-100000, 200000], name)
 
     def test_window_fits_jetson_screen(self):
         # 결함 8: 그래프 6개를 모두 켜도 창의 최소 높이가 젯슨 화면의 사용 영역(높이 1054)에서 창 테두리(31)를 뺀
