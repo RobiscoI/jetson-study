@@ -19,6 +19,9 @@
 | `nfr04.sh` | 젯슨 | 4.2 NFR-04: 표시기를 창을 켠 채 돌리다가 시작 20초 뒤 5초 멈췄다 푼다(SIGSTOP → SIGCONT). 신호를 보낸 시각을 `<이름>.sig`에 남긴다(2026-12-23 사전 지시 동안 더함) |
 | `nfr05.sh` | 젯슨 | 4.2 NFR-05: 한 조건에서 수신 스레드가 DATA 하나를 처리하는 시간을 잰다. 표시기를 `nfr05_probe.py`로 감싸 창을 켠 채 돌리고, 결과를 `<이름>.proc.json`에 남긴다. 그 밖의 기록은 `nfr03.sh`와 같다(2026-12-23 사전 지시 동안 더함) |
 | `nfr05_probe.py` | 젯슨 | 표시기 코드를 고치지 않고, 실행할 때 `IcdClient`의 `_on_datagram`(UDP)과 `_on_data`(TCP)를 시간 재는 함수로 감싼 뒤 표시기를 그대로 돌린다. 소켓에서 받는 시간은 빼고, 횟수·중앙값·95·99번째 백분위수·최대·평균과 시간 재는 비용의 어림을 남긴다. 감싸는 비용이 더해지므로 손실과 늦은 정도는 `nfr03.sh`의 회차에서 읽는다 |
+| `nfr09.sh` | 젯슨 | 4.2 NFR-09: 표시기를 창을 켠 채 UDP로 돌리면서 `nfr09_watch.py`를 함께 돌린다. 도는 동안 사용자가 USB 케이블을 뽑거나 `nfr09-block.sh`를 실행한다. 케이블이 뽑혀도 돌게 PC에서는 SSH와 떼어 부른다(2026-12-23 사용자가 NFR-09를 하자고 한 뒤 더함) |
+| `nfr09_watch.py` | 젯슨 | 0.05초마다 젯슨 시계의 시각, 커널의 UDP 수신 수(`InDatagrams`, `RcvbufErrors`), USB 네트워크 장치(`rndis0`, `usb0`)의 carrier를 한 줄로 남긴다. UDP가 언제 끊겼는지를 젯슨 쪽에서 보는 기록이다. 표준 라이브러리만 쓴다 |
+| `nfr09-block.sh` | 젯슨(사용자가 관리자 권한으로 실행) | 4.2 NFR-09 (2): PC의 SG 포트(5000)에서 온 TCP·UDP 패킷만 20초 동안 버리게 하는 `iptables` 규칙 두 줄을 넣었다가 지운다. 넣은 시각과 지운 시각, 앞뒤의 `INPUT` 목록을 기록 파일에 남긴다. 터미널이 끊기거나 Ctrl-C를 눌러도 규칙을 지운다. AI 도우미는 실행하지 않는다 |
 | `clock_offset.py` | PC | PC와 젯슨의 시계 차이(FR-21, `docs/environment.md`의 "긴 측정 중의 시각") |
 | `p7_setup.m`, `p7_dump.m`, `nfr_save.m` | PC MATLAB | 4.2: 띄운 `SgApp`에 측정 고리를 달아 스트림마다 SG 통계와 UDP 송신 `timer` 간격을 모으고 JSON으로 남긴다 |
 | `timer_probe.m` | PC MATLAB | `pause(0.005)`의 실제 간격(창이 가려지면 약 16 ms로 늘어남, `docs/environment.md`) |
@@ -125,12 +128,16 @@ PATH="<RUN>/shim:$PATH" SG_HOST=127.0.0.1 SG_PORT=5201 bash <RUN>/src/docs/aidlc
 | `pc/batch-pc.sh` | 회차를 하나씩 돌린다. 회차마다 PC가 한가한지 최대 5분 기다리고(`pc-idle-wait.ps1`), 남은 메모리가 4,000 MB보다 적으면 그 회차 전에 멈춘다. 사용: `batch-pc.sh <nfr03\|nfr04\|nfr05> <run-NNN> <초> <이름:fs_hz:ch_mask:tcp\|udp> ...` |
 | `pc/nfr03-pc.sh`, `pc/nfr04-pc.sh`, `pc/nfr05-pc.sh` | 회차 하나: 젯슨 상태 읽기(`eth0`에 IPv4가 있거나 MATLAB이 남아 있으면 멈춤) → MATLAB을 새로 띄움 → SG 창을 맨 위에 둠 → 시계 차이 → 준비 실행 5초(창 없이) → 본 회차(젯슨의 `nfr03.sh`, `nfr04.sh`, `nfr05.sh`) → 시계 차이 → SG 통계(`snapshot`) → MATLAB 끝냄(`quit`) → 젯슨의 기록을 가져옴 → 요약 한 줄 |
 | `pc/nfr01-pc.sh` | NFR-01·02·11의 30분 회차 하나(`nfr01.sh`). 사용: `nfr01-pc.sh <run-NNN> [초]` |
-| `pc/start-sg.ps1` | 데스크톱 MATLAB을 새로 띄워 `sg_remote.m`으로 `SgApp`(UDP 허용 켬, RF 켬)을 열고 준비 파일을 최대 420초 기다린다 |
+| `pc/start-sg.ps1` | 데스크톱 MATLAB을 새로 띄워 `sg_remote.m`으로 `SgApp`(UDP 허용 켬, RF 켬)을 열고 준비 파일을 최대 420초 기다린다. `-LogFile`을 주면 명령 창의 글(가상 보드의 알림, 밀리초 시각)을 파일로 남긴다. 새로 뜬 MATLAB의 프로세스 번호를 `pids` 줄로 알린다 |
+| `pc/nfr09-pc.sh` | NFR-09의 한 번을 두 걸음으로 돌린다. `start <run-NNN> <이름> [초]`: 젯슨 상태 읽기 → MATLAB을 새로 띄움(로그 남김) → 시계 차이 → `netwatch.ps1`과 `pccpu.ps1`을 따로 띄움 → 젯슨의 `nfr09.sh`를 떼어 띄움. `finish <run-NNN> <이름>`: 젯슨 회차가 끝나기를 기다림 → 시계 차이 → SG 통계 → 이 회차가 띄운 MATLAB만 끝냄 → 기록을 가져옴. 시작할 때와 끝낼 때 남은 명령 파일(`sgcmd.txt`)을 지운다 |
+| `pc/netwatch.ps1` | 약 0.03초마다 PC 시계의 시각, PC 전체의 UDP 송신 데이터그램 수, USB 네트워크 어댑터의 상태와 보낸 바이트를 남긴다. SG가 UDP를 언제까지 보냈는지 MATLAB 밖에서 보는 기록이다. 어댑터 목록은 10줄에 한 번만 읽는다(줄마다 읽으면 PC가 눈에 띄게 바빠졌다) |
 | `pc/topmost.ps1` | SG 창("MATLAB SG")을 맨 위에 두거나(`-Off`로) 푼다. 창이 아직 안 보이면 최대 20초 기다린다 |
 | `pc/pccpu.ps1` | PC 전체 CPU와 남은 메모리를 1초마다 남긴다 |
 | `pc/pc-idle-wait.ps1` | CPU 30초 평균이 20 % 이하이고 남은 메모리가 기준 이상이며 다른 프로젝트의 프로세스가 없는 것이 두 번 이어질 때까지 기다린다 |
 | `pc/rxprocs.ps1` | 같은 PC에서 도는 다른 프로젝트의 프로세스 수를 센다(이름은 이 PC에 맞춘 것이라 다른 PC에서는 고쳐야 한다) |
 | `pc/one-line.py` | 회차 하나의 요약 한 줄(진행 확인용. 기록에 넣는 값은 원본에서 다시 센다) |
+
+NFR-09(2026-12-23 밤 – 12-24)의 도구는 측정하는 자리에서 썼고 도중에 두 번 고쳤습니다: `netwatch.ps1`이 어댑터 목록을 10줄에 한 번만 읽게(`block-2` 뒤), `nfr09-pc.sh`가 남은 명령 파일을 지우게(`cable-3`의 첫 시도 뒤). 자세한 것은 [`operation/validation.md`](../../operation/validation.md)의 "NFR-09"와 "수행 절차".
 
 2026-12-23 측정 도중 바뀐 점: `start-sg.ps1`의 대기는 `run-105`의 둘째 회차 뒤 150초에서 420초로, `topmost.ps1`의 창 기다리기는 `run-106`의 둘째 회차부터, `batch-pc.sh`(회차마다 한가함·메모리 확인)는 `run-106`부터 썼습니다.
 
