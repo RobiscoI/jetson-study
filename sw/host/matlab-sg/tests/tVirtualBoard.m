@@ -585,16 +585,21 @@ classdef tVirtualBoard < matlab.unittest.TestCase
         end
 
         function st = readRawFor(tc, raw, st, seconds)
-            % seconds 동안 step()을 50 ms마다 부르고, 그 사이에는 표시기처럼 계속 읽는다(2 ms마다). 받은 것의
-            % seq와 first_sample이 이어지는지 센다. 50 ms에 한 번만 읽으면 수신 버퍼 크기에 묶여 1 MS/s를 따라가지
-            % 못한다(개발 확인 pc-run-app09의 new1).
+            % seconds 동안 step()을 50 ms마다 부르고, 그 사이에는 표시기처럼 계속 읽는다. 받은 것의 seq와
+            % first_sample이 이어지는지 센다. poll()은 한 번에 수신 버퍼 하나(65,536 B)까지만 읽으므로, 받은 바이트가
+            % 있으면 쉬지 않고 다시 읽고 없을 때만 2 ms 쉰다. 읽을 때마다 쉬면 pause(0.002)가 약 15 ms 걸리는 실행에서
+            % 받는 속도가 약 4 MB/s에 묶여 1 MS/s의 밀림을 따라잡지 못한다(작업 261223-sg-lag-test). 50 ms에 한 번만
+            % 읽어도 같은 까닭으로 1 MS/s를 따라가지 못한다(개발 확인 pc-run-app09의 new1).
             began = tic;
             while toc(began) < seconds
                 before = toc(began);
                 tc.Board.step();
                 while toc(began) - before < 0.05
+                    had = raw.ReceivedBytes;
                     st = tVirtualBoard.absorb(st, raw.poll());
-                    pause(0.002);
+                    if raw.ReceivedBytes == had
+                        pause(0.002);
+                    end
                 end
             end
         end
