@@ -115,3 +115,22 @@ PATH="<RUN>/shim:$PATH" SG_HOST=127.0.0.1 SG_PORT=5201 bash <RUN>/src/docs/aidlc
 ## 4.2
 
 측정 조건은 [`inception/units.md`](../../inception/units.md)의 "측정 조건 (2.5)"에 있고, 자세한 절차는 4.2에서 정합니다. 위 표의 4.2 도구는 그때 쓰려고 준비해 둔 것입니다. 4.2는 3.5 승인과 4.1(젯슨 적용) 뒤에 합니다.
+
+### PC 쪽 진행 스크립트 (`pc/`)
+
+4.2의 회차를 PC에서 이어서 돌리는 스크립트입니다(2026-12-23 측정에 쓴 것. 처음에는 세션의 임시 폴더에 두고 썼고, 다시 해 볼 수 있게 여기에 넣었습니다). 저장소 최상위에서 Git Bash로 부르고, 젯슨은 SSH 설정의 `jetson`이라는 이름으로 접속합니다(다른 이름이면 스크립트의 `jetson`을 바꿉니다). 젯슨의 `~/jetson-study/output/<run-NNN>/tools`에 이 도구 폴더의 사본이 있어야 합니다.
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `pc/batch-pc.sh` | 회차를 하나씩 돌린다. 회차마다 PC가 한가한지 최대 5분 기다리고(`pc-idle-wait.ps1`), 남은 메모리가 4,000 MB보다 적으면 그 회차 전에 멈춘다. 사용: `batch-pc.sh <nfr03\|nfr04\|nfr05> <run-NNN> <초> <이름:fs_hz:ch_mask:tcp\|udp> ...` |
+| `pc/nfr03-pc.sh`, `pc/nfr04-pc.sh`, `pc/nfr05-pc.sh` | 회차 하나: 젯슨 상태 읽기(`eth0`에 IPv4가 있거나 MATLAB이 남아 있으면 멈춤) → MATLAB을 새로 띄움 → SG 창을 맨 위에 둠 → 시계 차이 → 준비 실행 5초(창 없이) → 본 회차(젯슨의 `nfr03.sh`, `nfr04.sh`, `nfr05.sh`) → 시계 차이 → SG 통계(`snapshot`) → MATLAB 끝냄(`quit`) → 젯슨의 기록을 가져옴 → 요약 한 줄 |
+| `pc/nfr01-pc.sh` | NFR-01·02·11의 30분 회차 하나(`nfr01.sh`). 사용: `nfr01-pc.sh <run-NNN> [초]` |
+| `pc/start-sg.ps1` | 데스크톱 MATLAB을 새로 띄워 `sg_remote.m`으로 `SgApp`(UDP 허용 켬, RF 켬)을 열고 준비 파일을 최대 420초 기다린다 |
+| `pc/topmost.ps1` | SG 창("MATLAB SG")을 맨 위에 두거나(`-Off`로) 푼다. 창이 아직 안 보이면 최대 20초 기다린다 |
+| `pc/pccpu.ps1` | PC 전체 CPU와 남은 메모리를 1초마다 남긴다 |
+| `pc/pc-idle-wait.ps1` | CPU 30초 평균이 20 % 이하이고 남은 메모리가 기준 이상이며 다른 프로젝트의 프로세스가 없는 것이 두 번 이어질 때까지 기다린다 |
+| `pc/rxprocs.ps1` | 같은 PC에서 도는 다른 프로젝트의 프로세스 수를 센다(이름은 이 PC에 맞춘 것이라 다른 PC에서는 고쳐야 한다) |
+| `pc/one-line.py` | 회차 하나의 요약 한 줄(진행 확인용. 기록에 넣는 값은 원본에서 다시 센다) |
+
+2026-12-23 측정 도중 바뀐 점: `start-sg.ps1`의 대기는 `run-105`의 둘째 회차 뒤 150초에서 420초로, `topmost.ps1`의 창 기다리기는 `run-106`의 둘째 회차부터, `batch-pc.sh`(회차마다 한가함·메모리 확인)는 `run-106`부터 썼습니다.
+
