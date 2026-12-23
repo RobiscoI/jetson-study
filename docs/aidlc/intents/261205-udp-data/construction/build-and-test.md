@@ -65,7 +65,7 @@
 | FR-24 TRANSPORT 시험 벡터 | sdrp-udp | MATLAB, Python 단위 시험(PC, 젯슨) | 통과(PC MATLAB, PC Python, 젯슨 Python은 3.4 때) | `tSdrpPacket`, `test_udp.py`, `test_vectors.py`, 검토의 독립 계산 |
 | FR-25 UDP 시험 상대 | viewer-udp | Python 단위 시험 | 충족 | `udp_board.py`를 쓰는 시험 |
 | FR-26 문서 | 모두 | 문서 검토, `icd-checker` | 충족: 3.5 문서 검토의 지적 19개와 3.5 `icd-checker`의 모호 2·제안 2를 반영(아래 "검토"). 단위의 `icd-checker` 지적은 단위마다 반영했고, `sdrp-udp`의 사소한 의견 셋은 고치지 않기로 B1 3.4 승인(12-05 22:16) 때 확인받음. 제안 4(시험 보드 코드)는 README에 동작을 적었고 코드는 고치지 않음(질문 Q3 A, 나중에) | `docs/interface.md`, `docs/architecture.md`, `docs/environment.md`, README 셋 |
-| FR-27 결과 요약 | - | 4.2 뒤 | 미수행 | |
+| FR-27 결과 요약 | - | 4.2 뒤 | 4.2에서 씀(2026-12-24, 사용자 확인 전) | `docs/proposals/sdr-icd-udp-results.md`. [`../operation/validation.md`](../operation/validation.md) |
 | NFR-08 SG 버스트 | sg-udp | PC 안 측정 P7 | 통과(PC) | P7, U10, U18 |
 | NFR-10 실행 환경 | 모두 | 젯슨·MATLAB 실행 | 표시기 충족. SG는 기준과 다름(`System.Linq.Expressions`, 새 설치 없음). 3.4 승인(10:16) 때 받아들임 | 새 설치 없음 |
 | NFR-01–NFR-07, NFR-09, NFR-11 | - | 젯슨 실측 | 4.2 | |
