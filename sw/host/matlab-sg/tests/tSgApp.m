@@ -506,7 +506,11 @@ classdef tSgApp < matlab.uitest.TestCase
             [app, c] = tc.openApp();
             raw = tc.connectRaw(app);
             tc.startRaw(app, raw);
-            got = tc.collect(raw, 1.0);
+            % 전송을 시작한 직후에는 밀림 줄이 잠깐 뜰 수 있다. 새로 띄운 MATLAB의 첫 전송에서는 읽기 시작 0.3초 안에 떠서
+            % 2.4초까지 떠 있었고, 시험 안에서는 전송을 시작하면 이 읽는 고리가 한 번 0.4–0.8초 멈췄다(RTX 노트북 -batch,
+            % 작업 261223-sg-lag-test. SG 때문인지 같은 MATLAB 안의 받는 쪽이 멈춰서인지는 가려내지 못함). 그래서 시작
+            % 직후가 지난 4초 뒤에 본다.
+            got = tc.collect(raw, 4.0);
             s = app.statusSnapshot();
             tc.verifyEqual(s.Lag, "", "읽는 동안에는 밀림 없음");
             appeared = NaN;
@@ -1048,15 +1052,17 @@ classdef tSgApp < matlab.uitest.TestCase
         end
 
         function client = connect(tc, app)
+            % 접속 확인은 10초까지 기다린다. 새로 띄운 MATLAB의 첫 접속은 2.4–2.5초 걸렸고 3초를 넘긴 적이 있다
+            % (작업 261223-sg-lag-test). connectRaw도 같다.
             client = tcpclient("127.0.0.1", app.Port, "Timeout", 3);
             tc.addTeardown(@() delete(client));
-            tc.assertTrue(tc.waitUntil(@() app.statusSnapshot().State == "연결됨(설정 전)", 3), "접속을 받지 못함");
+            tc.assertTrue(tc.waitUntil(@() app.statusSnapshot().State == "연결됨(설정 전)", 10), "접속을 받지 못함");
         end
 
         function raw = connectRaw(tc, app)
             raw = RawClient("127.0.0.1", app.Port);
             tc.addTeardown(@() raw.close());
-            tc.assertTrue(tc.waitUntil(@() app.statusSnapshot().State == "연결됨(설정 전)", 3), "접속을 받지 못함");
+            tc.assertTrue(tc.waitUntil(@() app.statusSnapshot().State == "연결됨(설정 전)", 10), "접속을 받지 못함");
         end
 
         function startRaw(tc, app, raw)
