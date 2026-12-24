@@ -48,6 +48,25 @@ classdef tSgApp < matlab.uitest.TestCase
     end
 
     methods (Test)
+        %% 창 위치 (작업 261224-ui-review sg-window, FR-09)
+        function windowFitsThisScreen(tc)
+            % 이 PC의 주 화면에 맞춘 위치로 뜬다. 창 안은 스크롤할 수 있고, 높이를 줄였으면 알림 칸 높이를 지킨다
+            app = SgApp("BindAddress", "127.0.0.1", "Port", tc.freePort([]), "ScpiPort", 0, "Visible", false);
+            tc.addTeardown(@() app.close());
+            screen = get(groot, "ScreenSize");
+            pos = app.Figure.Position;
+            tc.verifyEqual(pos, sgapp.fitWindow(SgApp.WindowWant, screen));
+            tc.verifyLessThanOrEqual(pos(2) + pos(4) + 40, screen(4), "제목 줄이 화면 안");
+            main = app.Figure.Children(1);
+            tc.verifyClass(main, "matlab.ui.container.GridLayout");
+            tc.verifyEqual(string(main.Scrollable), "on");
+            if pos(4) < SgApp.WindowWant(4)
+                tc.verifyEqual(main.RowHeight{5}, SgApp.NotesHeight);
+            else
+                tc.verifyEqual(string(main.RowHeight{5}), "1x");
+            end
+        end
+
         %% 칸 입력 (FR-10)
         function numberFieldLimits(tc, NumberCase)
             % 경계값은 받고, 바로 바깥 값은 칸을 되돌리고 이유(항목, 범위, 넣은 값)를 보이며 설정을 그대로 둔다.

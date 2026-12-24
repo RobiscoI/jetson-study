@@ -44,6 +44,8 @@ classdef SgApp < handle
         ErrorLimit = 10         % 같은 오류가 이만큼 이어지면 timer를 멈춘다
         HistorySeconds = 12     % 전송 속도(최근 1초, 10초 평균) 계산에 남기는 기록의 길이
         TickHistory = 2000      % TickDurations에 남기는 TimerFcn 실행 시간의 수
+        WindowWant = [100 60 900 900]   % 창의 원하는 위치 [x y w h]. 화면이 작으면 sgapp.fitWindow가 줄인다
+        NotesHeight = 150       % 창 높이를 줄였을 때 알림 칸의 높이(창 안을 스크롤). 줄이지 않았으면 남는 높이를 쓴다
     end
 
     properties
@@ -774,10 +776,18 @@ classdef SgApp < handle
         end
 
         function buildUi(obj, visible)
-            f = uifigure("Name", "MATLAB SG (가상 보드)", "Visible", "off", "Position", [100 60 900 900]);
+            % 창을 주 화면 안에 들어오게 한다(작업 261224-ui-review sg-window). 화면이 작아 높이를 줄였으면 알림 칸의
+            % 높이를 지키고 창 안을 세로로 스크롤한다. 화면 크기는 여기서 한 번만 읽는다.
+            pos = sgapp.fitWindow(SgApp.WindowWant, get(groot, "ScreenSize"));
+            notes = "1x";
+            if pos(4) < SgApp.WindowWant(4)
+                notes = SgApp.NotesHeight;
+            end
+            f = uifigure("Name", "MATLAB SG (가상 보드)", "Visible", "off", "Position", pos);
             f.CloseRequestFcn = @(~, ~) obj.close();
             obj.Figure = f;
-            main = uigridlayout(f, [5 1], "RowHeight", {"fit", "fit", "fit", "fit", "1x"}, "RowSpacing", 8);
+            main = uigridlayout(f, [5 1], "RowHeight", {"fit", "fit", "fit", "fit", notes}, "RowSpacing", 8, ...
+                "Scrollable", "on");
             c = struct();
 
             % RF 출력(실제 SG의 앞면)

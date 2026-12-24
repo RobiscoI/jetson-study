@@ -263,5 +263,26 @@ classdef tSgAppText < matlab.unittest.TestCase
             tc.verifyEqual([path, sent, skipped], ["UDP → 192.168.55.1:51234", "데이터그램 0개", "건너뜀 1,234,567 샘플"]);
             tc.verifyError(@() sgapp.transportText("quic"), "SgApp:dataPath");
         end
+
+        function windowFitsScreen(tc)
+            % 창 위치(작업 261224-ui-review sg-window, FR-09). 화면 크기는 MATLAB 단위(배율이 반영된 화소)
+            want = [100 60 900 900];
+            tc.verifyEqual(sgapp.fitWindow(want, [1 1 1920 1080]), want, "큰 화면에서는 그대로");
+            tc.verifyEqual(sgapp.fitWindow(want, [1 1 2560 1440]), want);
+            tc.verifyEqual(sgapp.fitWindow(want, [1 1 1536 864]), [100 50 900 774], "1920x1080, 배율 125 %");
+            tc.verifyEqual(sgapp.fitWindow(want, [1 1 1280 720]), [100 50 900 630], "1920x1080, 배율 150 %");
+            tc.verifyEqual(sgapp.fitWindow(want, [1 1 800 600]), [10 50 780 510], "폭도 모자란 화면");
+            tc.verifyEqual(sgapp.fitWindow([900 60 900 900], [1 1 1920 1080]), [900 60 900 900]);
+            tc.verifyEqual(sgapp.fitWindow([1500 400 900 900], [1 1 1920 1080]), [1010 140 900 900], ...
+                "오른쪽과 위로 넘치면 넘치지 않는 데까지 옮긴다");
+            tc.verifyEqual(sgapp.fitWindow([-50 0 900 900], [1 1 1920 1080]), [10 50 900 900], "왼쪽과 아래의 여유");
+            tc.verifyEqual(sgapp.fitWindow(want, [1 1 20 20]), [10 50 1 1], "아주 작은 화면에서도 크기는 1 이상");
+            for screen = {[1 1 1536 864], [1 1 1280 720], [1 1 1366 768], [1 1 1920 1080], [1 1 3840 2160]}
+                pos = sgapp.fitWindow(want, screen{1});
+                tc.verifyLessThanOrEqual(pos(2) + pos(4) + 40, screen{1}(4), "제목 줄이 화면 안");
+                tc.verifyGreaterThanOrEqual(pos(2), 50, "작업 표시줄 위");
+                tc.verifyLessThanOrEqual(pos(1) + pos(3) + 10, screen{1}(3));
+            end
+        end
     end
 end
