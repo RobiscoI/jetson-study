@@ -765,7 +765,12 @@ class StatusAndLayoutWindowTest(unittest.TestCase):
         client.stats = lambda: dict(plain(), state=icd.CONNECTING, detail="")
         win.refresh()
         self.assertEqual(self.stale(win)[view.SPECTRUM], "접속 중 · 마지막으로 받은 그림")
-        self.assertEqual(win.status_level, view.LEVEL_WARN)
+        self.assertEqual(win.status_level, view.LEVEL_BAD)        # 다시 접속하는 동안에도 앞선 실패를 남긴다
+        self.assertEqual(win.status_strip.text(), "접속 중 · 앞선 시도: 연결 끊김, EOFError: 보드가 연결을 닫음")
+        client.stats = plain                                      # 다시 받으면 잊는다
+        win.refresh()
+        self.assertEqual(win.status_level, view.LEVEL_OK)
+        self.assertEqual(self.stale(win), {})
 
     def shown(self, argv, size):
         win = self.make(argv)

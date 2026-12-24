@@ -54,6 +54,8 @@ MIN_ROW_HEIGHT = 140                          # 그래프 한 줄의 최소 높�
 LEVEL_IDLE, LEVEL_OK, LEVEL_WARN, LEVEL_BAD = "idle", "ok", "warn", "bad"   # 상태 줄의 구분(색)
 STALE_OPACITY = 0.35                          # 수신 중이 아닐 때 이전 그림의 투명도
 _BAD_STATES = (icd.DISCONNECTED, icd.LOST, icd.REJECTED, icd.CLOSED)
+_RETRY_STATES = (icd.CONNECTING, icd.CONFIGURING)      # 실패한 뒤 다시 시도하는 동안 지나는 상태
+_NORMAL_STOP = ("", "ACK(STOP) 받음")                   # 사용자가 정지해 정상으로 끝났을 때의 이유(client.py)
 _REASONS = (
     (("timed out", "timeout"), "응답 없음(시간 초과)"),
     (("ConnectionRefusedError", "Connection refused"), "접속 거부(보드 프로그램이 떠 있지 않거나 포트가 다름)"),
@@ -767,10 +769,33 @@ def _strip_loss(stats):
     return text, bool(lost or datagrams or skipped or errors)
 
 
-def status_summary(stats, rate, fps, receiving, growing=False):
+class FailureMemory(object):
+    """접속 실패나 끊김 뒤 다시 접속하는 동안에도 앞선 실패를 상태 줄에 남긴다.
+
+    클라이언트는 실패하면 2초 뒤 "접속 중"으로 돌아가고 그때 이유를 지운다. 그대로 보이면 상태 줄이 빨강과
+    노랑을 오가고 이유가 2초마다 사라진다. 수신 중이 되거나 정지 등 다른 상태가 되면 잊는다.
+    """
+
+    def __init__(self):
+        self.text = ""
+
+    def update(self, stats):
+        """갱신마다 부른다. -> 앞선 실패의 글자(없으면 "")."""
+        if stats is None:
+            self.text = ""
+        elif stats["state"] in (icd.DISCONNECTED, icd.LOST):
+            reason = friendly_reason(stats.get("detail", ""))
+            self.text = stats["state"] + (", " + reason if reason else "")
+        elif stats["state"] not in _RETRY_STATES:
+            self.text = ""
+        return self.text
+
+
+def status_summary(stats, rate, fps, receiving, growing=False, failure=""):
     """그래프 위에 늘 보이는 상태 줄. -> (구분, 글자). 구분은 LEVEL_IDLE/OK/WARN/BAD.
 
     stats가 None이면 시작 전. growing: 지난 1초에 손실이 늘었는가(LossWatch).
+    failure: 다시 접속하는 중이면 앞선 실패의 글자(FailureMemory). 있으면 접속·설정 중에도 문제로 남긴다.
     수신 중: 상태, 전송 방식, 받은 샘플률, 손실, 그리기 횟수. 그 밖: 상태와 이유(friendly_reason).
     """
     if stats is None:
@@ -782,9 +807,13 @@ def status_summary(stats, rate, fps, receiving, growing=False):
         if state in _BAD_STATES:
             level = LEVEL_BAD
         elif state == icd.STOPPED:
-            # 사용자가 정지했으면 이유가 없다. 이유가 있으면 보드가 끝낸 것이고, 장애면 문제로 본다.
+            # 사용자가 정지해 정상으로 끝났으면 회색. 다른 이유(보드가 끝냄, ACK의 status가 0이 아님)는 주의,
+            # 장애면 문제로 본다.
             ended = stats.get("reason", stats.get("detail", ""))
-            level = LEVEL_IDLE if not ended else (LEVEL_BAD if "장애" in ended else LEVEL_WARN)
+            level = LEVEL_IDLE if ended in _NORMAL_STOP else (LEVEL_BAD if "장애" in ended else LEVEL_WARN)
+        elif state in _RETRY_STATES and failure:
+            level = LEVEL_BAD
+            text += " · 앞선 시도: " + failure
         else:
             level = LEVEL_WARN
         return level, text

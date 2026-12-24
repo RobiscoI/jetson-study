@@ -848,8 +848,36 @@ class StatusStripTest(unittest.TestCase):
         self.assertEqual(summary(icd.STOPPED, detail="보드가 전송을 끝냄")[0], view.LEVEL_WARN)
         # 이유(reason)가 따로 있으면 그것으로 가른다: 안내(notice)만 있는 정지는 회색.
         self.assertEqual(summary(icd.STOPPED, detail="안내", reason="")[0], view.LEVEL_IDLE)
+        # 사용자가 정지해 ACK(STOP)을 받은 것은 정상이다(회색). status가 0이 아니면 주의.
+        self.assertEqual(summary(icd.STOPPED, detail="ACK(STOP) 받음", reason="ACK(STOP) 받음"),
+                         (view.LEVEL_IDLE, "정지 · ACK(STOP) 받음"))
+        self.assertEqual(summary(icd.STOPPED, detail="ACK(STOP) 받음, status -5 (EIO)",
+                                 reason="ACK(STOP) 받음, status -5 (EIO)")[0], view.LEVEL_WARN)
         # 화면 타이머가 수신 중이 아니라고 본 갱신(receiving False)에서는 수신 중의 글자를 만들지 않는다.
         self.assertEqual(view.status_summary(self.stats(), 1e6, 20.0, False), (view.LEVEL_WARN, "수신 중"))
+
+    def test_failure_stays_while_retrying(self):
+        # 실패한 뒤 다시 접속하는 동안에도 앞선 실패를 남겨 빨강으로 둔다(젯슨에서 써 보고 더함).
+        memory = view.FailureMemory()
+        self.assertEqual(memory.update(None), "")
+        connecting = self.stats(state=icd.CONNECTING, detail="192.0.2.1:5001")
+        self.assertEqual(memory.update(connecting), "")                       # 첫 시도: 앞선 실패가 없다
+        self.assertEqual(view.status_summary(connecting, 0.0, 0.0, False, failure=memory.text),
+                         (view.LEVEL_WARN, "접속 중 · 192.0.2.1:5001"))
+        failed = self.stats(state=icd.DISCONNECTED, detail="timeout: timed out")
+        self.assertEqual(memory.update(failed), "연결 안 됨, 응답 없음(시간 초과) [timeout: timed out]")
+        self.assertEqual(view.status_summary(connecting, 0.0, 0.0, False, failure=memory.update(connecting)), (
+            view.LEVEL_BAD,
+            "접속 중 · 192.0.2.1:5001 · 앞선 시도: 연결 안 됨, 응답 없음(시간 초과) [timeout: timed out]"))
+        configuring = self.stats(state=icd.CONFIGURING)
+        self.assertEqual(view.status_summary(configuring, 0.0, 0.0, False, failure=memory.update(configuring))[0],
+                         view.LEVEL_BAD)
+        self.assertEqual(memory.update(self.stats()), "")                     # 수신 중이 되면 잊는다
+        self.assertEqual(memory.update(connecting), "")
+        self.assertEqual(memory.update(self.stats(state=icd.LOST)), "연결 끊김")
+        self.assertEqual(memory.update(self.stats(state=icd.STOPPED)), "")    # 정지하면 잊는다
+        # 수신 중의 글자에는 넣지 않는다.
+        self.assertEqual(view.status_summary(self.stats(), 1e6, 20.0, True, failure="연결 끊김")[0], view.LEVEL_OK)
 
     def test_friendly_reason(self):
         self.assertEqual(view.friendly_reason(""), "")

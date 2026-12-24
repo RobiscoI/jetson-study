@@ -34,7 +34,7 @@ GRID_SPACING = 6      # 그래프 사이 간격(화소). 그래프 영역의 최
 STATUS_COLORS = {view.LEVEL_IDLE: ("#d8d8d8", "#202020"), view.LEVEL_OK: ("#1e7d32", "#ffffff"),
                  view.LEVEL_WARN: ("#f2c200", "#202020"), view.LEVEL_BAD: ("#c62828", "#ffffff")}
 STALE_STYLE = "color: rgb(255, 200, 0); background: rgba(0, 0, 0, 190); padding: 3px 10px; font-weight: bold"
-STALE_TOP = 6         # 그래프 위쪽 끝에서 "마지막으로 받은 그림" 글까지(화소)
+STALE_TOP = 40        # 그래프 위쪽 끝에서 "마지막으로 받은 그림" 글까지(화소). 히스토그램의 제목 줄 아래
 # 수신 중이 아닐 때 이전 그림이 남는 그래프. 성상도와 눈 다이어그램은 수신 중이 아니면 지운다.
 STALE_GRAPHS = (view.SPECTRUM, view.WATERFALL, view.HISTOGRAM, view.TIME)
 
@@ -117,6 +117,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.hist_title = view.Every(HIST_TITLE_S)
         self.loss_watch = view.LossWatch()
         self.loss_growing = False       # 지난 1초에 손실이 늘었다(상태 줄의 색)
+        self.failure = view.FailureMemory()   # 다시 접속하는 동안 상태 줄에 남기는 앞선 실패
         self.picture_drawn = False      # 그래프에 받은 그림을 그린 적이 있다
         self.stale_shown = False        # 이전 그림을 흐리게 하고 글을 띄운 상태다
 
@@ -683,7 +684,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._clear_symbol_graphs()        # 수신 중이 아니면 성상도와 눈 다이어그램을 비운다
             if self.picture_drawn:
                 self._set_stale(True, stats)       # 남은 그림은 흐리게 하고 "마지막으로 받은 그림"을 띄운다
-        self._set_status(*view.status_summary(stats, self.rate, self.fps_meter.fps, receiving, self.loss_growing))
+        self._set_status(*view.status_summary(stats, self.rate, self.fps_meter.fps, receiving, self.loss_growing,
+                                              self.failure.update(stats)))
         for label, (_name, text) in zip(self.m_labels, view.measurement_lines(
                 stats, self.rate, results, self.fps_meter.fps, receiving, self.shown_config.shown(),
                 self.settings)):
