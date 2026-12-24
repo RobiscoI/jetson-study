@@ -781,5 +781,126 @@ class UdpViewTest(unittest.TestCase):
             cli.make_client(cli.parse_args(["--transport", "udp"]))
         self.assertEqual(made.call_args[1], {"transport": "udp"})
 
+
+class StatusStripTest(unittest.TestCase):
+    """그래프 위에 늘 보이는 상태 줄의 글자와 구분(작업 261224-ui-review viewer-status FR-01–FR-06)."""
+
+    stats = staticmethod(UdpViewTest.stats)
+
+    def test_before_start(self):
+        self.assertEqual(view.status_summary(None, 0.0, 0.0, False),
+                         (view.LEVEL_IDLE, "정지 · [시작]을 누르면 받습니다"))
+
+    def test_receiving(self):
+        # 통계에 전송 방식 항목이 없으면(시험의 가짜 통계) 전송 방식을 적지 않는다.
+        self.assertEqual(view.status_summary(self.stats(), 1000012.0, 20.0, True),
+                         (view.LEVEL_OK, "수신 중 · 1,000,012 샘플/s · 손실 0 · 그리기 20.0회/s"))
+        tcp = self.stats(transport_req="TCP", transport="TCP", transport_note="")
+        self.assertEqual(view.status_summary(tcp, 1e6, 19.5, True),
+                         (view.LEVEL_OK, "수신 중 · TCP · 1,000,000 샘플/s · 손실 0 · 그리기 19.5회/s"))
+        udp = self.stats(**dict(UdpViewTest.UDP, udp_lost=0, udp_skipped=0))
+        self.assertEqual(view.status_summary(udp, 1e6, 17.0, True),
+                         (view.LEVEL_OK, "수신 중 · UDP · 1,000,000 샘플/s · 손실 0 · 그리기 17.0회/s"))
+        level, text = view.status_summary(self.stats(idle_s=4.2), 0.0, 20.0, True)   # DATA가 2초 넘게 없음
+        self.assertEqual(level, view.LEVEL_WARN)
+        self.assertTrue(text.startswith("수신 중 (응답 없음 4초) · "), text)
+        self.assertEqual(view.status_summary(self.stats(idle_s=1.9), 0.0, 20.0, True)[0], view.LEVEL_OK)
+
+    def test_loss(self):
+        # FR-04: 손실이 있었으면 주의, 지난 1초에 늘었으면 문제.
+        lost = self.stats(lost_samples=4096)
+        self.assertEqual(view.status_summary(lost, 1e6, 20.0, True),
+                         (view.LEVEL_WARN, "수신 중 · 1,000,000 샘플/s · 손실 4,096샘플 · 그리기 20.0회/s"))
+        self.assertEqual(view.status_summary(lost, 1e6, 20.0, True, growing=True),
+                         (view.LEVEL_BAD, "수신 중 · 1,000,000 샘플/s · 늘고 있음: 손실 4,096샘플 · 그리기 20.0회/s"))
+        udp = self.stats(**dict(UdpViewTest.UDP, lost_samples=360))
+        self.assertEqual(view.status_summary(udp, 1000.0, 17.0, True), (
+            view.LEVEL_WARN,
+            "수신 중 · UDP · 1,000 샘플/s · 손실 360샘플(잃은 데이터그램 1, SG 건너뜀 3) · 그리기 17.0회/s"))
+        errors = self.stats(order_errors=2, format_errors=1)
+        self.assertEqual(view.status_summary(errors, 1e6, 20.0, True),
+                         (view.LEVEL_WARN, "수신 중 · 1,000,000 샘플/s · 손실 0 · 순서·형식 오류 3 · 그리기 20.0회/s"))
+
+    def test_transport_differs(self):
+        # FR-03: UDP를 골랐는데 TCP로 받으면 까닭을 적고 주의로.
+        stats = self.stats(transport_req="UDP", transport="TCP", transport_note="보드가 UDP를 받지 않음(−38)")
+        self.assertEqual(view.status_summary(stats, 1e6, 20.0, True), (
+            view.LEVEL_WARN,
+            "수신 중 · TCP (UDP를 골랐으나 보드가 UDP를 받지 않음(−38)) · 1,000,000 샘플/s · 손실 0 · 그리기 20.0회/s"))
+
+    def test_not_receiving(self):
+        def summary(state, **kwargs):
+            return view.status_summary(self.stats(state=state, **kwargs), 0.0, 0.0, False)
+
+        self.assertEqual(summary(icd.STOPPED), (view.LEVEL_IDLE, "정지"))
+        self.assertEqual(summary(icd.CONNECTING, detail="192.0.2.1:5000"), (view.LEVEL_WARN, "접속 중 · 192.0.2.1:5000"))
+        self.assertEqual(summary(icd.DISCONNECTED, detail="timeout: timed out"),
+                         (view.LEVEL_BAD, "연결 안 됨 · 응답 없음(시간 초과) [timeout: timed out]"))
+        self.assertEqual(summary(icd.LOST, detail="EOFError: 보드가 연결을 닫음"),
+                         (view.LEVEL_BAD, "연결 끊김 · EOFError: 보드가 연결을 닫음"))
+        self.assertEqual(summary(icd.REJECTED, detail="보드가 설정을 거부함: EINVAL (-22)")[0], view.LEVEL_BAD)
+        self.assertEqual(summary(icd.CLOSED)[0], view.LEVEL_BAD)
+        for state in (icd.CONFIGURING, icd.STOPPING, icd.STOPPED_NO_ACK):
+            self.assertEqual(summary(state)[0], view.LEVEL_WARN, state)
+        # 정지인데 이유가 있으면 보드가 끝낸 것이다. 장애면 문제, 아니면 주의.
+        self.assertEqual(summary(icd.STOPPED, detail="보드가 장애로 전송을 끝냄: EIO (-5)"),
+                         (view.LEVEL_BAD, "정지 · 보드가 장애로 전송을 끝냄: EIO (-5)"))
+        self.assertEqual(summary(icd.STOPPED, detail="보드가 전송을 끝냄")[0], view.LEVEL_WARN)
+        # 이유(reason)가 따로 있으면 그것으로 가른다: 안내(notice)만 있는 정지는 회색.
+        self.assertEqual(summary(icd.STOPPED, detail="안내", reason="")[0], view.LEVEL_IDLE)
+        # 화면 타이머가 수신 중이 아니라고 본 갱신(receiving False)에서는 수신 중의 글자를 만들지 않는다.
+        self.assertEqual(view.status_summary(self.stats(), 1e6, 20.0, False), (view.LEVEL_WARN, "수신 중"))
+
+    def test_friendly_reason(self):
+        self.assertEqual(view.friendly_reason(""), "")
+        self.assertEqual(view.friendly_reason("timeout: timed out"), "응답 없음(시간 초과) [timeout: timed out]")
+        self.assertEqual(view.friendly_reason("ConnectionRefusedError: [Errno 111] Connection refused"),
+                         "접속 거부(보드 프로그램이 떠 있지 않거나 포트가 다름) "
+                         "[ConnectionRefusedError: [Errno 111] Connection refused]")
+        self.assertTrue(view.friendly_reason("OSError: [Errno 113] No route to host").startswith(
+            "주소로 가는 길 없음(케이블과 주소 확인) ["))
+        self.assertTrue(view.friendly_reason("OSError: [Errno 101] Network is unreachable").startswith(
+            "주소로 가는 길 없음"))
+        self.assertEqual(view.friendly_reason("보드가 전송을 끝냄"), "보드가 전송을 끝냄")   # 모르는 글자는 그대로
+
+    def test_loss_watch(self):
+        watch = view.LossWatch()
+        self.assertFalse(watch.update(self.stats()))
+        self.assertTrue(watch.update(self.stats(lost_samples=360)))           # 늘었다
+        self.assertFalse(watch.update(self.stats(lost_samples=360)))          # 그대로
+        self.assertTrue(watch.update(self.stats(lost_samples=360, udp_lost=1)))
+        self.assertTrue(watch.update(self.stats(lost_samples=360, udp_lost=1, udp_skipped=360)))
+        self.assertTrue(watch.update(self.stats(lost_samples=360, udp_lost=1, udp_skipped=360, format_errors=1)))
+        self.assertFalse(watch.update(self.stats()))                          # 줄어든 것은 늘어난 것이 아니다
+        self.assertTrue(view.LossWatch().update(self.stats(lost_samples=1)))  # 새로 만들면 0부터: 첫 1초의 손실도 잡는다
+
+    def test_stale_text(self):
+        self.assertEqual(view.stale_text(self.stats(state=icd.STOPPED)), "정지 · 마지막으로 받은 그림")
+        self.assertEqual(view.stale_text(self.stats(state=icd.DISCONNECTED)), "연결 안 됨 · 마지막으로 받은 그림")
+        self.assertEqual(view.stale_text(None), "정지 · 마지막으로 받은 그림")
+
+
+class LayoutStretchTest(unittest.TestCase):
+    """격자의 줄 높이 비율과 최소 높이(작업 261224-ui-review viewer-layout FR-07, FR-08)."""
+
+    def test_stretch_follows_rows(self):
+        self.assertEqual(view.layout_stretch([]), [])
+        self.assertEqual(view.layout_stretch(list(view.GRAPH_ORDER)), [3, 3, 4, 4])
+        self.assertEqual(view.layout_stretch(list(view.DEFAULT_GRAPHS)), [3, 4])
+        self.assertEqual(view.layout_stretch([view.HISTOGRAM]), [4])
+        self.assertEqual(view.layout_stretch([view.WATERFALL, view.CONSTELLATION, view.EYE, view.TIME]), [3, 4, 4])
+        for count in range(len(view.GRAPH_ORDER) + 1):
+            for combo in itertools.combinations(view.GRAPH_ORDER, count):
+                rows = set(row for _name, row, _c, _rs, _cs in view.layout_positions(list(combo)))
+                self.assertEqual(len(view.layout_stretch(list(combo))), len(rows), combo)
+
+    def test_min_height(self):
+        # 가장 낮은 줄이 MIN_ROW_HEIGHT가 되는 높이. 줄 사이 간격은 따로 더한다.
+        self.assertEqual(view.layout_min_height([]), 0)
+        self.assertEqual(view.layout_min_height([4]), 140)
+        self.assertEqual(view.layout_min_height([3, 4]), 327)                # 140 * 7 / 3 = 326.67
+        self.assertEqual(view.layout_min_height([3, 3, 4, 4], spacing=6), 654 + 18)   # 140 * 14 / 3 = 653.33
+        self.assertGreaterEqual(654 * 3 / 14.0, view.MIN_ROW_HEIGHT)                  # 가장 낮은 줄이 140 이상
+
 if __name__ == "__main__":
     unittest.main()

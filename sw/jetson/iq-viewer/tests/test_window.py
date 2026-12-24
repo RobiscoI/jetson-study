@@ -652,5 +652,160 @@ class UdpWindowTest(unittest.TestCase):
         self.assertEqual(win.input_error.text(), "")
         win.on_stop()
 
+
+@unittest.skipUnless(HAVE_QT, "PyQt5 또는 pyqtgraph가 없음(PC). 젯슨에서 실행한다")
+class StatusAndLayoutWindowTest(unittest.TestCase):
+    """상태 줄, 이전 그림 표시, 그래프 배치(작업 261224-ui-review viewer-status, viewer-layout)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from iqviewer import window
+        cls.window = window
+        cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["test"])
+
+    def make(self, argv):
+        self.made = []
+
+        def factory(host, port, config, on_state=None):
+            client = FakeClient(host, port, config, on_state)
+            self.made.append(client)
+            return client
+
+        win = self.window.MainWindow(cli.parse_args(argv + ["--quiet"]), factory)
+        self.addCleanup(win.close)
+        return win
+
+    def stale(self, win):
+        """그래프 위의 글이 떠 있는 그래프 이름 -> 글자."""
+        return dict((name, label.text()) for name, label in win.stale_labels.items() if not label.isHidden())
+
+    def test_status_strip_follows_state(self):
+        win = self.make([])
+        self.assertEqual(win.status_level, view.LEVEL_IDLE)             # FR-01, FR-02: 시작 전
+        self.assertEqual(win.status_strip.text(), "정지 · [시작]을 누르면 받습니다")
+        win.on_start()
+        for _ in range(3):
+            win.refresh()
+        self.assertEqual(win.status_level, view.LEVEL_OK)
+        self.assertTrue(win.status_strip.text().startswith("수신 중 · "), win.status_strip.text())
+        self.assertIn(" · 손실 0 · 그리기 ", win.status_strip.text())
+        win.on_stop()
+        win.refresh()
+        self.assertEqual((win.status_level, win.status_strip.text()), (view.LEVEL_IDLE, "정지"))
+        win.f_fs.setEditText("2 MS/s")                                   # 가짜 보드가 거부하는 샘플률
+        win.on_start()
+        win.refresh()
+        self.assertEqual(win.status_level, view.LEVEL_BAD)
+        self.assertTrue(win.status_strip.text().startswith("설정 거부 · 보드가 설정을 거부함"), win.status_strip.text())
+
+    def test_status_strip_height_is_fixed(self):
+        win = self.make([])
+        height = win.status_strip.height()
+        self.assertEqual((win.status_strip.minimumHeight(), win.status_strip.maximumHeight()), (height, height))
+
+    def test_loss_changes_level(self):
+        win = self.make([])
+        win.on_start()
+        win.fps_meter.update = lambda now, receiving: False      # 이 시험에서는 1초 경계를 시험이 정한다
+        win.refresh()
+        client = self.made[0]
+        plain = client.stats
+        client.stats = lambda: dict(plain(), lost_samples=4096)
+        win.loss_growing = win.loss_watch.update(client.stats())    # 창은 1초마다 이렇게 부른다
+        win.refresh()
+        self.assertEqual(win.status_level, view.LEVEL_BAD)        # FR-04: 지난 1초에 늘었다
+        self.assertIn("늘고 있음: 손실 4,096샘플", win.status_strip.text())
+        win.loss_growing = win.loss_watch.update(client.stats())
+        win.refresh()
+        self.assertEqual(win.status_level, view.LEVEL_WARN)       # 늘지 않으면 주의로 남는다
+        self.assertIn(" · 손실 4,096샘플 · ", win.status_strip.text())
+        win.on_stop()
+        win.refresh()
+        win.on_start()                                            # 새로 시작하면 0부터
+        self.assertEqual((win.loss_watch.last, win.loss_growing), (0, False))
+
+    def test_stale_picture_is_marked(self):
+        # FR-05: 수신 중이 아닌데 이전 그림이 남아 있으면 글을 띄우고 흐리게 한다. 다시 받으면 되돌린다.
+        win = self.make(["--graphs", ",".join(view.GRAPH_ORDER)])
+        win.refresh()
+        self.assertEqual(self.stale(win), {})                     # 그린 적이 없으면 띄우지 않는다
+        win.on_start()
+        for _ in range(3):
+            win.refresh()
+        self.assertEqual(self.stale(win), {})
+        self.assertEqual([item.opacity() for item in win.stale_items], [1.0] * 6)
+        win.on_stop()
+        win.refresh()
+        text = "정지 · 마지막으로 받은 그림"
+        self.assertEqual(self.stale(win), dict((name, text) for name in (
+            view.SPECTRUM, view.WATERFALL, view.HISTOGRAM, view.TIME)))
+        for item in win.stale_items:
+            self.assertAlmostEqual(item.opacity(), view.STALE_OPACITY)
+        self.assertGreater(len(win.c_spec.xData), 0)              # 그림은 지우지 않는다
+        self.assertEqual(dots(win), 0)                            # 성상도는 지금처럼 지운다
+        for name, label in win.stale_labels.items():              # 그래프의 부모 자식 관계: 그래프 위에 뜬다
+            self.assertIs(label.parent(), win.plots[name])
+        win.refresh()                                             # 같은 상태로 다시 불러도 그대로
+        self.assertEqual(len(self.stale(win)), 4)
+        win.on_start()                                            # 다시 시작: 수신 중이 되기 전까지는 남고
+        win.refresh()                                             # 첫 그림을 그리면 되돌린다
+        self.assertEqual(self.stale(win), {})
+        self.assertEqual([item.opacity() for item in win.stale_items], [1.0] * 6)
+
+    def test_stale_text_follows_state(self):
+        win = self.make([])
+        win.on_start()
+        win.refresh()
+        client = self.made[0]
+        plain = client.stats
+        client.stats = lambda: dict(plain(), state=icd.LOST, detail="EOFError: 보드가 연결을 닫음")
+        win.refresh()
+        self.assertEqual(self.stale(win)[view.SPECTRUM], "연결 끊김 · 마지막으로 받은 그림")
+        self.assertEqual(win.status_level, view.LEVEL_BAD)
+        client.stats = lambda: dict(plain(), state=icd.CONNECTING, detail="")
+        win.refresh()
+        self.assertEqual(self.stale(win)[view.SPECTRUM], "접속 중 · 마지막으로 받은 그림")
+        self.assertEqual(win.status_level, view.LEVEL_WARN)
+
+    def shown(self, argv, size):
+        win = self.make(argv)
+        win.show()
+        win.resize(*size)
+        for _ in range(3):
+            self.app.processEvents()
+        return win
+
+    def test_six_graphs_share_space(self):
+        # FR-07: 두 열의 폭이 같고 줄 높이는 3:3:4:4.
+        win = self.shown(["--graphs", ",".join(view.GRAPH_ORDER)], (1800, 1000))
+        size = dict((name, (plot.width(), plot.height())) for name, plot in win.plots.items())
+        for left, right in ((view.CONSTELLATION, view.EYE), (view.HISTOGRAM, view.TIME)):
+            self.assertLessEqual(abs(size[left][0] - size[right][0]), 2, size)
+        self.assertEqual(size[view.SPECTRUM][0], size[view.WATERFALL][0])
+        full, pair = size[view.SPECTRUM][1], size[view.CONSTELLATION][1]
+        self.assertLessEqual(abs(size[view.WATERFALL][1] - full), 2, size)
+        self.assertLessEqual(abs(size[view.HISTOGRAM][1] - pair), 2, size)
+        self.assertLessEqual(abs(full / float(pair) - 0.75), 0.75 * 0.05, size)
+        self.assertEqual(win.graph_scroll.verticalScrollBar().maximum(), 0, size)    # 스크롤 없이 다 보인다
+
+    def test_default_graphs_share_space(self):
+        win = self.shown([], (1800, 1000))
+        spec, const, hist = (win.plots[name] for name in view.DEFAULT_GRAPHS)
+        self.assertLessEqual(abs(const.width() - hist.width()), 2)
+        self.assertLessEqual(abs(spec.height() / float(const.height()) - 0.75), 0.75 * 0.05)
+        win.checks[view.CONSTELLATION].setChecked(False)          # 끄면 쓰지 않는 줄과 열이 자리를 차지하지 않는다
+        win.checks[view.HISTOGRAM].setChecked(False)
+        for _ in range(3):
+            self.app.processEvents()
+        self.assertGreaterEqual(spec.height(), win.graph_scroll.viewport().height() - 2)
+
+    def test_small_window_scrolls(self):
+        # FR-08: 창이 작으면 그래프마다 최소 높이를 지키고 그래프 영역을 스크롤한다.
+        win = self.shown(["--graphs", ",".join(view.GRAPH_ORDER)], (1000, 500))
+        for name, plot in win.plots.items():
+            self.assertGreaterEqual(plot.height(), view.MIN_ROW_HEIGHT - 1, name)
+        self.assertGreater(win.graph_scroll.verticalScrollBar().maximum(), 0)
+        self.assertLessEqual(win.height(), 500)                   # 창의 높이는 그래프 수에 묶이지 않는다
+
 if __name__ == "__main__":
     unittest.main()

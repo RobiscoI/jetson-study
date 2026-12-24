@@ -1,6 +1,7 @@
 """표시기 창. PyQt5 5.10과 pyqtgraph 0.10(Ubuntu 18.04의 패키지)에서 동작해야 한다.
 
-왼쪽(세로 스크롤): 수신 설정, 시작·정지, 신호 정보, 표시 선택, 측정값. 오른쪽: 켜진 그래프만 격자로 놓는다.
+왼쪽(세로 스크롤): 수신 설정, 시작·정지, 신호 정보, 표시 선택, 측정값. 오른쪽: 위에 늘 보이는 상태 줄,
+아래에 켜진 그래프만 격자로 놓는다(창이 작으면 그래프 영역을 세로로 스크롤).
 계산과 켜고 끄기의 판단은 view.GraphSet(Qt 없음)이 맡고, 이 파일은 입력과 그리기만 한다.
 """
 import sys
@@ -28,6 +29,14 @@ HIST_TITLE_S = 1.0    # 히스토그램 제목(σ, 양 끝 칸 비율)을 바꾸
 WINDOW_SIZE = (1800, 1000)   # 처음 창 크기. 화면의 사용 영역보다 크면 줄인다
 # 창 관리자가 창 밖에 붙이는 테두리(가로 합, 세로 합). 젯슨 화면(LXDE, openbox)의 _NET_FRAME_EXTENTS 2, 2, 29, 2(관찰).
 FRAME_ALLOWANCE = (4, 31)
+GRID_SPACING = 6      # 그래프 사이 간격(화소). 그래프 영역의 최소 높이를 계산하는 데도 쓴다
+# 상태 줄의 색(작업 261224-ui-review viewer-status): 구분 -> (바탕, 글자)
+STATUS_COLORS = {view.LEVEL_IDLE: ("#d8d8d8", "#202020"), view.LEVEL_OK: ("#1e7d32", "#ffffff"),
+                 view.LEVEL_WARN: ("#f2c200", "#202020"), view.LEVEL_BAD: ("#c62828", "#ffffff")}
+STALE_STYLE = "color: rgb(255, 200, 0); background: rgba(0, 0, 0, 190); padding: 3px 10px; font-weight: bold"
+STALE_TOP = 6         # 그래프 위쪽 끝에서 "마지막으로 받은 그림" 글까지(화소)
+# 수신 중이 아닐 때 이전 그림이 남는 그래프. 성상도와 눈 다이어그램은 수신 중이 아니면 지운다.
+STALE_GRAPHS = (view.SPECTRUM, view.WATERFALL, view.HISTOGRAM, view.TIME)
 
 
 class RfAxis(pg.AxisItem):
@@ -106,6 +115,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.symbols_drawn = False      # 성상도나 눈 다이어그램에 점, 선, 안내 글 중 무엇인가 있음
         self.constellation_mode = None  # 성상도 축을 맞춘 모드("raw", "symbols")
         self.hist_title = view.Every(HIST_TITLE_S)
+        self.loss_watch = view.LossWatch()
+        self.loss_growing = False       # 지난 1초에 손실이 늘었다(상태 줄의 색)
+        self.picture_drawn = False      # 그래프에 받은 그림을 그린 적이 있다
+        self.stale_shown = False        # 이전 그림을 흐리게 하고 글을 띄운 상태다
 
         self.client_signal = ClientSignal(self)
         self.client_signal.state_changed.connect(self.on_client_state, QtCore.Qt.QueuedConnection)
@@ -114,10 +127,19 @@ class MainWindow(QtWidgets.QMainWindow):
         root = QtWidgets.QWidget()
         layout = QtWidgets.QHBoxLayout(root)
         layout.addWidget(self._panel_scroll(self._build_panel()), 0)
+        right = QtWidgets.QWidget()
+        rbox = QtWidgets.QVBoxLayout(right)
+        rbox.setContentsMargins(0, 0, 0, 0)
+        rbox.setSpacing(GRID_SPACING)
+        rbox.addWidget(self._build_status_strip(), 0)
         self.graph_area = QtWidgets.QWidget()
         self.grid = QtWidgets.QGridLayout(self.graph_area)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.graph_area, 1)
+        self.grid.setSpacing(GRID_SPACING)
+        self.grid.setColumnStretch(0, 1)    # 두 열의 폭을 같게(viewer-layout)
+        self.grid.setColumnStretch(1, 1)
+        rbox.addWidget(self._graph_scroll(self.graph_area), 1)
+        layout.addWidget(right, 1)
         self.setCentralWidget(root)
         self._build_graphs()
         self._relayout()
@@ -318,6 +340,38 @@ class MainWindow(QtWidgets.QMainWindow):
         self.panel_scroll = scroll
         return scroll
 
+    def _build_status_strip(self):
+        """그래프 위에 늘 보이는 상태 줄(FR-01). 높이를 두 줄로 고정해 글자가 바뀌어도 그래프가 움직이지 않는다."""
+        strip = QtWidgets.QLabel("")
+        strip.setWordWrap(True)
+        strip.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        strip.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        font = strip.font()
+        font.setBold(True)
+        strip.setFont(font)
+        strip.setFixedHeight(2 * QtGui.QFontMetrics(font).lineSpacing() + 10)
+        self.status_strip = strip
+        self.status_level = None
+        self._set_status(*view.status_summary(None, 0.0, 0.0, False))
+        return strip
+
+    def _set_status(self, level, text):
+        self.status_strip.setText(text)             # 같은 글자면 Qt가 다시 그리지 않는다
+        if level != self.status_level:              # 색은 구분이 바뀔 때만
+            self.status_level = level
+            self.status_strip.setStyleSheet("background: {}; color: {}; padding: 2px 10px".format(
+                *STATUS_COLORS[level]))
+
+    def _graph_scroll(self, area):
+        """그래프 영역을 세로 스크롤 영역에 넣는다(FR-08). 창이 줄마다의 최소 높이보다 크면 꽉 채운다."""
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidget(area)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.graph_scroll = scroll
+        return scroll
+
     def _build_graphs(self):
         self.plots = {}
         spec = pg.PlotWidget(axisItems={"bottom": RfAxis(lambda: self.settings.fc_hz)})
@@ -401,6 +455,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plots[view.TIME] = tplot
         self._apply_scale()
 
+        # 크기 힌트를 무시하게 해 줄 높이와 열 폭이 격자의 비율만 따르게 한다(FR-07).
+        for widget in self.plots.values():
+            widget.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Ignored)
+        # 수신 중이 아닐 때 흐리게 하는 자료 항목과, 그래프 위에 띄우는 글(FR-05).
+        self.stale_items = [self.c_spec, self.wf_image, self.c_hist_i, self.c_hist_q, self.c_time_i, self.c_time_q]
+        self.stale_labels = {}
+        for name in STALE_GRAPHS:
+            label = QtWidgets.QLabel("", self.plots[name])
+            label.setStyleSheet(STALE_STYLE)
+            label.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+            label.hide()
+            self.stale_labels[name] = label
+
     def _apply_scale(self):
         fs = self.settings.full_scale
         self.l_fs_lo.setValue(-fs)
@@ -428,6 +495,11 @@ class MainWindow(QtWidgets.QMainWindow):
         for name, row, col, rowspan, colspan in view.layout_positions(visible):
             self.grid.addWidget(self.plots[name], row, col, rowspan, colspan)
             self.plots[name].show()
+        # 줄 높이의 비율과 그래프 영역의 최소 높이(viewer-layout). 쓰지 않는 줄은 비율 0으로 되돌린다.
+        stretch = view.layout_stretch(visible)
+        for row in range(len(view.GRAPH_ORDER)):
+            self.grid.setRowStretch(row, stretch[row] if row < len(stretch) else 0)
+        self.graph_area.setMinimumHeight(view.layout_min_height(stretch, GRID_SPACING))
         # 워터폴의 가로축은 스펙트럼과 워터폴이 둘 다 켜져 있을 때만 스펙트럼에 잇는다(작업 261205-board-rx
         # viewer-axis). pyqtgraph 0.10의 연결은 범위가 바뀔 때 두 ViewBox의 화면 위치와 폭으로 상대 범위를 맞춘다.
         # 숨은 그래프는 격자에 놓인 적이 없으면 최상위 창의 기본 크기로 남아, 켜진 쪽의 범위를 늘이고 밀었다(run-099).
@@ -516,6 +588,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rate = 0.0
         self.last_results = None
         self.hist_title.reset()                 # 새로 시작하면 첫 갱신에서 히스토그램 제목을 바로 적는다
+        self.loss_watch = view.LossWatch()      # 손실은 새 클라이언트의 0부터 다시 센다
+        self.loss_growing = False
         client.start()
         self._update_controls()
         self.setWindowTitle("IQ 표시기 - {}:{}".format(host, port))   # 설정은 보드가 받아들인 뒤 refresh()가 적는다
@@ -586,6 +660,7 @@ class MainWindow(QtWidgets.QMainWindow):
         new_second = self.fps_meter.update(now, receiving)
         if new_second and stats is not None:
             self.rate = self.rate_meter.update(stats)[0]
+            self.loss_growing = self.loss_watch.update(stats)
         results = None
         if receiving:
             if self.shown_config.accept(stats["config"]):   # 보드가 받아들인 설정으로만 축을 바꾼다((1))
@@ -600,8 +675,15 @@ class MainWindow(QtWidgets.QMainWindow):
             self.draw(results, now)
             self.fps_meter.frame()
             self.last_results = results
-        elif self.symbols_drawn:
-            self._clear_symbol_graphs()            # 수신 중이 아니면 성상도와 눈 다이어그램을 비운다
+            self.picture_drawn = True
+            if self.stale_shown:
+                self._set_stale(False)
+        else:
+            if self.symbols_drawn:
+                self._clear_symbol_graphs()        # 수신 중이 아니면 성상도와 눈 다이어그램을 비운다
+            if self.picture_drawn:
+                self._set_stale(True, stats)       # 남은 그림은 흐리게 하고 "마지막으로 받은 그림"을 띄운다
+        self._set_status(*view.status_summary(stats, self.rate, self.fps_meter.fps, receiving, self.loss_growing))
         for label, (_name, text) in zip(self.m_labels, view.measurement_lines(
                 stats, self.rate, results, self.fps_meter.fps, receiving, self.shown_config.shown(),
                 self.settings)):
@@ -677,6 +759,28 @@ class MainWindow(QtWidgets.QMainWindow):
             curve.clear()
             text.setText("")
         self.symbols_drawn = False
+
+    def _set_stale(self, on, stats=None):
+        """수신 중이 아닐 때 남은 그림을 흐리게 하고 그래프마다 글을 띄운다(FR-05). on이 False면 되돌린다."""
+        if on:
+            text = view.stale_text(stats)
+            for name, label in self.stale_labels.items():
+                if label.text() != text:
+                    label.setText(text)
+                    label.adjustSize()
+                # 창 크기가 바뀌어도 위쪽 가운데에 있게 갱신마다 자리를 정한다(같은 자리면 Qt가 아무것도 하지 않는다)
+                label.move(max(0, (self.plots[name].width() - label.width()) // 2), STALE_TOP)
+                if label.isHidden():
+                    label.show()
+                    label.raise_()
+        if on == self.stale_shown:
+            return
+        self.stale_shown = on
+        for item in self.stale_items:
+            item.setOpacity(view.STALE_OPACITY if on else 1.0)
+        if not on:
+            for label in self.stale_labels.values():
+                label.hide()
 
     def _print_status(self, stats, results):
         """상태 한 줄(1초마다와 상태가 바뀔 때). 측정 기록에서 상태가 바뀐 시각을 찾는 데 쓴다."""

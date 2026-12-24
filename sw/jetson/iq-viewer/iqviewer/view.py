@@ -5,6 +5,7 @@
   다이어그램이 함께 쓴다(tick 한 번에 한 번만 계산).
 - 신호 정보(SignalInfo), 워터폴(Waterfall), 축과 글자에 쓰는 수신 설정(ShownConfig).
 - 측정값 글자, 그래프 배치, 입력값 해석, RF 주파수 눈금 글자, 초당 그리기 횟수 통계.
+- 늘 보이는 상태 줄의 글자와 구분(status_summary), 손실이 늘고 있는지(LossWatch), 줄 높이 비율(layout_stretch).
 - 그리기 자료: 성상도 점을 그리는 짧은 선(constellation_pairs), 처음 창 크기(fit_window_size),
   일정 간격마다 한 번(Every, 히스토그램 제목).
 """
@@ -46,6 +47,18 @@ WATERFALL_ROWS = 256
 WATERFALL_WIDTH = 1024                        # 워터폴의 가로 칸 수 상한(FFT 4096이면 4칸씩 묶음)
 WF_LIMITS = (-150.0, 10.0)                    # 워터폴 색 범위로 넣을 수 있는 값(dBFS)
 WF_DEFAULT = (-100.0, 0.0)                    # 워터폴 색 범위의 기본(Q2 A)
+
+ROW_STRETCH_FULL = 3                          # 격자의 줄 높이 비율: 스펙트럼·워터폴이 놓인 줄
+ROW_STRETCH_PAIR = 4                          # 나머지 그래프가 둘씩(또는 하나) 놓인 줄
+MIN_ROW_HEIGHT = 140                          # 그래프 한 줄의 최소 높이(화소). 모자라면 그래프 영역을 스크롤한다
+LEVEL_IDLE, LEVEL_OK, LEVEL_WARN, LEVEL_BAD = "idle", "ok", "warn", "bad"   # 상태 줄의 구분(색)
+STALE_OPACITY = 0.35                          # 수신 중이 아닐 때 이전 그림의 투명도
+_BAD_STATES = (icd.DISCONNECTED, icd.LOST, icd.REJECTED, icd.CLOSED)
+_REASONS = (
+    (("timed out", "timeout"), "응답 없음(시간 초과)"),
+    (("ConnectionRefusedError", "Connection refused"), "접속 거부(보드 프로그램이 떠 있지 않거나 포트가 다름)"),
+    (("No route to host", "Network is unreachable"), "주소로 가는 길 없음(케이블과 주소 확인)"),
+)
 
 # 성상도와 눈 다이어그램의 상태별 안내 글. "ok"와 "empty"는 글이 없다.
 SYMBOL_MESSAGES = {"need_rate": "심볼률 입력 필요", "gap": "이어지지 않은 구간: 건너뜀",
@@ -409,6 +422,25 @@ def layout_positions(visible):
     return out
 
 
+def layout_stretch(visible):
+    """격자의 줄마다의 높이 비율(작업 261224-ui-review viewer-layout). layout_positions와 같은 줄 순서다.
+
+    스펙트럼이나 워터폴이 놓인 줄은 ROW_STRETCH_FULL, 나머지 그래프가 놓인 줄은 ROW_STRETCH_PAIR.
+    """
+    rows = {}
+    for name, row, _col, _rowspan, _colspan in layout_positions(visible):
+        rows[row] = ROW_STRETCH_FULL if name in FULL_ROW else ROW_STRETCH_PAIR
+    return [rows[row] for row in sorted(rows)]
+
+
+def layout_min_height(stretch, spacing=0):
+    """그래프 영역의 최소 높이(화소): 비율이 가장 작은 줄이 MIN_ROW_HEIGHT가 되는 높이에 줄 사이 간격을 더한다."""
+    if not stretch:
+        return 0
+    rows = int(math.ceil(MIN_ROW_HEIGHT * sum(stretch) / float(min(stretch))))
+    return rows + (len(stretch) - 1) * spacing
+
+
 # ---- 입력값 해석 -----------------------------------------------------------------
 
 def parse_mhz(text):
@@ -679,6 +711,110 @@ def transport_text(stats):
         return " · 전송 UDP (포트 {})".format(stats.get("udp_port", 0))
     note = stats.get("transport_note", "")
     return " · 전송 {}{}".format(actual, " ({})".format(note) if note else "")
+
+
+# ---- 늘 보이는 상태 줄(작업 261224-ui-review viewer-status) -----------------------------
+
+def friendly_reason(detail):
+    """자주 나오는 접속 실패 이유에 한국어 설명을 앞에 붙인다. 원래 글자는 대괄호에 남긴다. 모르면 그대로."""
+    if not detail:
+        return ""
+    for keys, text in _REASONS:
+        if any(key in detail for key in keys):
+            return "{} [{}]".format(text, detail)
+    return detail
+
+
+def loss_counts(stats):
+    """(잃은 샘플, 잃은 데이터그램, SG 건너뜀, 순서·형식 오류). 통계에 없는 항목은 0."""
+    return (stats.get("lost_samples", 0), stats.get("udp_lost", 0), stats.get("udp_skipped", 0),
+            stats.get("order_errors", 0) + stats.get("format_errors", 0))
+
+
+class LossWatch(object):
+    """손실이 지난 호출 뒤로 늘었는지 본다. 창이 1초마다 부른다. 새로 시작하면 새로 만든다(0부터)."""
+
+    def __init__(self):
+        self.last = 0
+
+    def update(self, stats):
+        total = sum(loss_counts(stats))
+        grew = total > self.last
+        self.last = total
+        return grew
+
+
+def _strip_transport(stats):
+    """상태 줄의 전송 방식 글자와, 고른 것과 다른가. 통계에 항목이 없거나 접속 전이면 ("", False)."""
+    actual = stats.get("transport")
+    if actual in (None, "-"):
+        return "", False
+    if actual == "TCP" and stats.get("transport_req") == "UDP":
+        return "TCP (UDP를 골랐으나 {})".format(stats.get("transport_note") or "TCP로 받음"), True
+    return actual, False
+
+
+def _strip_loss(stats):
+    lost, datagrams, skipped, errors = loss_counts(stats)
+    if not (lost or datagrams or skipped):
+        text = "손실 0"
+    elif stats.get("transport") == "UDP":
+        text = "손실 {:,}샘플(잃은 데이터그램 {:,}, SG 건너뜀 {:,})".format(lost, datagrams, skipped)
+    else:
+        text = "손실 {:,}샘플".format(lost)
+    if errors:
+        text += " · 순서·형식 오류 {:,}".format(errors)
+    return text, bool(lost or datagrams or skipped or errors)
+
+
+def status_summary(stats, rate, fps, receiving, growing=False):
+    """그래프 위에 늘 보이는 상태 줄. -> (구분, 글자). 구분은 LEVEL_IDLE/OK/WARN/BAD.
+
+    stats가 None이면 시작 전. growing: 지난 1초에 손실이 늘었는가(LossWatch).
+    수신 중: 상태, 전송 방식, 받은 샘플률, 손실, 그리기 횟수. 그 밖: 상태와 이유(friendly_reason).
+    """
+    if stats is None:
+        return LEVEL_IDLE, "정지 · [시작]을 누르면 받습니다"
+    state = stats["state"]
+    if not receiving or state != icd.RECEIVING:
+        reason = friendly_reason(stats.get("detail", ""))
+        text = state + (" · " + reason if reason else "")
+        if state in _BAD_STATES:
+            level = LEVEL_BAD
+        elif state == icd.STOPPED:
+            # 사용자가 정지했으면 이유가 없다. 이유가 있으면 보드가 끝낸 것이고, 장애면 문제로 본다.
+            ended = stats.get("reason", stats.get("detail", ""))
+            level = LEVEL_IDLE if not ended else (LEVEL_BAD if "장애" in ended else LEVEL_WARN)
+        else:
+            level = LEVEL_WARN
+        return level, text
+    level = LEVEL_OK
+    head = state
+    if stats.get("idle_s", 0.0) >= IDLE_NOTICE_S:
+        head += " (응답 없음 {:.0f}초)".format(stats["idle_s"])
+        level = LEVEL_WARN
+    parts = [head]
+    transport, differs = _strip_transport(stats)
+    if transport:
+        parts.append(transport)
+    parts.append("{:,.0f} 샘플/s".format(rate))
+    loss, any_loss = _strip_loss(stats)
+    if growing:
+        loss = "늘고 있음: " + loss
+    parts.append(loss)
+    parts.append("그리기 {:.1f}회/s".format(fps))
+    if stats.get("detail"):
+        parts.append(stats["detail"])
+    if differs or any_loss:
+        level = LEVEL_WARN
+    if growing:
+        level = LEVEL_BAD
+    return level, " · ".join(parts)
+
+
+def stale_text(stats):
+    """수신 중이 아닐 때 이전 그림 위에 띄우는 글."""
+    return "{} · 마지막으로 받은 그림".format(stats["state"] if stats is not None else icd.STOPPED)
 
 
 # ---- 초당 그리기 횟수 ---------------------------------------------------------------
