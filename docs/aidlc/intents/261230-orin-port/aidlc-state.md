@@ -32,7 +32,7 @@
 ### 2. 설계
 
 - [ ] 2.1 기존 코드 분석 — 제외
-- [?] 2.2 요구사항 분석 (`inception/requirements.md`, 질문 Q1 `inception/requirements-questions.md`)
+- [x] 2.2 요구사항 분석 (`inception/requirements.md`. 2026-12-30 01:08 무렵 사용자 승인. Q1: A 먼저, 표시기가 Orin에서 돈 다음 B)
 - [ ] 2.3 구조 설계 — 제외
 - [ ] 2.4 작업 단위 분해 — 제외 (단위 하나 `orin-port`)
 - [ ] 2.5 진행 계획 — 제외
@@ -43,8 +43,8 @@
 
 - [ ] 3.1 기능 설계 — 제외
 - [ ] 3.2 비기능 설계 — 제외
-- [?] 3.3 구현 계획 (`construction/orin-port/design.md`. 2.2와 함께 보여 드리고 승인받기로 함)
-- [ ] 3.4 구현
+- [x] 3.3 구현 계획 (`construction/orin-port/design.md`. 2026-12-30 01:08 무렵 사용자 승인. 순서 10(Q1 B)의 계획은 나중에 따로 승인받음)
+- [-] 3.4 구현 (순서 1과 9를 함. 순서 2 사용자의 설치를 기다림)
 
 #### 전체
 
@@ -59,14 +59,15 @@
 
 ## 현재 상태
 
-- **현재 단계**: 2.2와 3.3의 승인 대기. 저장소의 코드와 Orin의 설정은 아직 바꾸지 않음
-- **다음 단계**: 승인을 받으면 구현 계획의 순서 1(패키지 받기)부터 시작
-- **대기 중인 결정**: 2.2와 3.3의 승인, 질문 Q1(QEMU 도구)
-- **마지막 갱신**: 2026-12-30T01:05+09:00
+- **현재 단계**: 3.4 구현. 순서 1(패키지 21개를 받아 해시를 확인하고 Orin의 `~/jetson-study/packages/pyqt5-jammy/`에 옮김)과 순서 9(QEMU 도구를 `sw/host/qemu-7020/`에 넣음)를 끝냄
+- **다음 단계**: 사용자가 순서 2의 설치 명령을 실행하면 순서 3(Orin에서 단위 시험)부터 이어 감
+- **대기 중인 결정**: 없음. 사용자가 할 일: Orin에서 패키지 설치 명령 실행
+- **마지막 갱신**: 2026-12-30T01:17+09:00
 
 ## 이어서 할 일
 
-- 패키지 21개의 주소와 해시는 Orin에서 `apt-get --print-uris`로 다시 얻는다. 모의 설치 결과(새로 21개, 올림 0, 지움 0, 16.9 MB)는 2026-12-30에 확인했다.
+- 패키지 21개(16,917,218바이트)는 PC의 `output/run-131/debs/`와 Orin의 `~/jetson-study/packages/pyqt5-jammy/`에 있다(`SHA256SUMS` 포함). Orin에서 옮긴 파일로 한 모의 설치: 새로 21개, 올림 0, 지움 0, 모두 `local-deb`. Orin은 인터넷에 이어져 있지 않다(이름 풀이 실패).
+- 설치 명령(사용자 실행): `cd ~/jetson-study/packages/pyqt5-jammy && sudo apt-get install --no-install-recommends --no-upgrade ./*.deb`
 - 설치 전 단위 시험(`d72a755`, Orin): 표시기 249개 실패 없음(창 시험 38개는 PyQt5가 없어 건너뜀). 공통 모듈 59개 중 `test_t8_second_client_while_streaming`이 한 번 오류(ConnectionResetError). 그 시험만 20번 되풀이하면 모두 통과했고 원인은 모른다.
-- QEMU 시험의 파일과 로그는 작업용 PC의 `output/run-130/`에 있다. 과정과 사용법은 Notion 페이지 "팀 7020 펌웨어를 QEMU에서 돌려 보기"에 있다.
+- QEMU 시험의 파일과 로그는 작업용 PC의 `output/run-130/`에 있다. 과정과 사용법은 Notion 페이지 "팀 7020 펌웨어를 QEMU에서 돌려 보기"에 있다. 저장소에 넣은 도구를 다시 확인한 기록은 `output/run-131/qemu-tool/`.
 - 다른 세션과 나눔: 그쪽은 MATLAB, 포트 5000, 261203의 3.5와 `output/run-118`부터 `129`까지. 이쪽은 Orin, 표시기, `run-130`부터.

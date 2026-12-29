@@ -16,7 +16,8 @@ Jetson Nano 2GB에서 쓰던 표시기(`sw/jetson/iq-viewer`)와 통신 모듈(`
 | FR-04 | PC의 신호를 받아 VNC 화면에 스펙트럼과 워터폴을 그린다 | 보낸 톤이 맞는 주파수에 보임. 사용자가 화면으로 확인 | 사용자 승인(제안 ④) |
 | FR-05 | USB와 유선의 받기 속도를 잰다 | 길마다 10초씩 6번(첫 번 제외), 중앙값과 95번째 백분위수를 기록 | 사용자 승인(제안 ④) |
 | FR-06 | `/jetson-preflight`, 규칙, 환경 문서에 Orin을 더한다 | Nano와 Orin 모두 맞는 기준으로 판정함 | 사용자 승인(제안 ⑤) |
-| FR-07 | 팀 7020 펌웨어를 QEMU에서 돌리는 도구를 둔다 | 질문 Q1의 답에 따름 | 사용자 요청(QEMU 검토), Q1 |
+| FR-07 | 팀 7020 펌웨어를 QEMU에서 돌리는 도구를 `sw/host/qemu-7020/`에 둔다. 신호는 고정 톤 | 그 폴더의 스크립트만으로 빌드해 PC에서 2.56 MS/s를 끊김 없이 받음 | Q1 A |
+| FR-08 | MATLAB SG의 파형을 QEMU 안의 가짜 보드에 넣는다("MATLAB SG → QEMU → Orin") | 미정. FR-04가 끝난 뒤 구현 계획을 따로 승인받고 정함 | Q1 B |
 
 ## 성능·비기능 요구사항
 
@@ -46,4 +47,4 @@ Jetson Nano 2GB에서 쓰던 표시기(`sw/jetson/iq-viewer`)와 통신 모듈(`
 | A-01 | NFR-01의 조건(2.56 MS/s, 60초)은 AI 도우미가 정했다. 2.56 MS/s는 팀 펌웨어가 받는 가장 낮은 샘플률이다 | 가정 |
 | A-02 | Orin에서는 묶음 대신 저장소 폴더를 옮겨 실행한다 | 가정 |
 | A-03 | 시험 249개는 `d72a755` 기준이다. 설치 뒤 창 시험 38개에서 실패가 얼마나 나올지 모른다 | 해결 예정(FR-02) |
-| Q1 | QEMU 도구를 저장소에 넣을지, 어디까지 할지 | 질문([`requirements-questions.md`](requirements-questions.md)) |
+| Q1 | QEMU 도구를 저장소에 넣을지, 어디까지 할지 | 해결: A 먼저, 표시기가 Orin에서 돈 다음 B([`requirements-questions.md`](requirements-questions.md)) |
