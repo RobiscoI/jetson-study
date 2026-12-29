@@ -54,12 +54,14 @@ description: 젯슨 연결, 시스템 버전, 시각, 메모리, 필요한 Pytho
 
 | 항목 | 통과 기준 | 통과하지 못하면 |
 | --- | --- | --- |
-| 모델 | "Jetson Nano 2GB"가 들어 있음 | 다른 장비에 접속한 것. 멈추고 사용자에게 알림 |
-| 시스템 | `aarch64`, L4T R32 | [`docs/environment.md`](../../../docs/environment.md)와 다르면 문서를 고칠지 물음 |
+| 모델 | 쓰려는 장비의 이름이 들어 있음: "Jetson Nano 2GB" 또는 "Jetson Orin Nano"(Orin Nano Super) | 다른 장비에 접속한 것. 멈추고 사용자에게 알림 |
+| 시스템 | `aarch64`. Nano 2GB는 L4T R32, Orin Nano Super는 L4T R36 | [`docs/environment.md`](../../../docs/environment.md)와 다르면 문서를 고칠지 물음 |
 | 시각 | PC와 2초 이내, NTP 동기 | 사용자에게 PC의 시간 서버와 USB 연결을 확인하게 안내 |
 | 메모리 | available이 계획한 사용량의 2배 이상 | 젯슨의 브라우저나 다른 프로그램을 닫게 안내 |
 | 패키지 | 실행할 프로그램이 쓰는 패키지가 있음 | `/jetson-offline-install` 안내 |
 | 포트 | 쓰려는 포트가 비어 있음 | 어떤 프로그램이 쓰는지 `ss -ltnp`로 확인 |
+
+장비가 둘입니다(Jetson Nano 2GB, Jetson Orin Nano Super). 결과에는 어느 장비에서 확인했는지 적고, 한 장비의 수치를 다른 장비의 결과로 쓰지 않습니다. Orin Nano Super의 화면은 VNC(`DISPLAY=:1`)이고, 시험 때의 값은 [`docs/environment.md`](../../../docs/environment.md)의 "Jetson Orin Nano Super" 절과 비교합니다. Orin 줄은 2026-12-30에 더했고 Nano 2GB에서 이 절차를 다시 돌려 본 것은 아닙니다.
 
 결과는 표로 요약해 사용자에게 보여 줍니다. [`docs/environment.md`](../../../docs/environment.md)와 다른 값이 있으면 알려 주고, 사용자가 원하면 그 문서를 확인한 날짜와 함께 고칩니다.
 

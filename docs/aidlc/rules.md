@@ -64,6 +64,7 @@ AI 도우미는 작업을 시작할 때 이 파일을 읽고, 여기 적힌 내�
 
 - PC: Windows 11, MATLAB R2026b, Python 3.12
 - 젯슨: Jetson Nano 2GB, L4T R32.7.1(Ubuntu 18.04), Python 3.6.9, numpy 1.13.3, PyQt5 5.10.1
+- 젯슨(둘째 장비, 2026-12-30부터): Jetson Orin Nano Super, JetPack 6.2.1(L4T R36.4.4, Ubuntu 22.04), Python 3.10.12, numpy 1.21.5. PyQt5 5.15.6과 pyqtgraph 0.12.4는 받아 두었고 설치는 사용자가 한다. 젯슨에서 도는 코드는 두 장비에서 함께 쓰므로 Python 3.6 문법을 지킨다. 한 장비에서 잰 수치를 다른 장비의 결과로 쓰지 않는다
 - 통신: 팀 SDR ICD v1.0 (TCP, 리틀 엔디언)
 
 ## 결정 사항

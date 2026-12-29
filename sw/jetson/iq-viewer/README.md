@@ -41,6 +41,26 @@ cd ~/jetson-study/vendor && dpkg-deb -x python3-pyqtgraph_0.10.0-1_all.deb pytho
 - 지울 때: `rm -rf ~/jetson-study/vendor/python3-pyqtgraph`
 - 이 방법은 2026-12-04에 정했습니다(ADR-06의 개정).
 
+## Jetson Orin Nano Super에서 (JetPack 6.2.1)
+
+Orin에는 PyQt5와 pyqtgraph가 없습니다. Ubuntu 22.04의 PyQt5 5.15.6과 pyqtgraph 0.12.4를 씁니다(Nano 2GB의 pyqtgraph 0.10.0은 Python 3.10에서 돌지 않습니다).
+Orin에는 평소 인터넷이 없으므로 패키지 21개를 PC에서 받아 옮깁니다. 주소와 해시는 Orin이 알려 주는 값을 씁니다.
+
+```bash
+# Orin에서: 받을 파일의 주소, 크기, MD5를 얻는다(설치하지 않음)
+apt-get install --print-uris -y --no-install-recommends --no-upgrade python3-pyqt5 python3-pyqtgraph
+# PC에서: 그 21개를 받아 해시를 확인하고 옮긴다 (.deb는 저장소에 넣지 않는다)
+scp *.deb <젯슨>:~/jetson-study/packages/pyqt5-jammy/
+# Orin에서: 사용자가 직접 실행한다(sudo). 다른 패키지를 올리거나 지우지 않는지 먼저 -s로 본다
+cd ~/jetson-study/packages/pyqt5-jammy
+apt-get -s install --no-install-recommends --no-upgrade ./*.deb | grep -E "newly|^Remv"
+sudo apt-get install --no-install-recommends --no-upgrade ./*.deb
+```
+
+- 화면은 VNC입니다(`docs/environment.md`의 "Jetson Orin Nano Super"). 실행할 때 `DISPLAY=:1`을 줍니다: `DISPLAY=:1 sh run_viewer.sh --preset board --host <PC 주소> --fc 2437000000 --start`
+- 설치하지 않고 먼저 보려면 패키지를 사용자 폴더에 풀고(`dpkg -x`) `PYTHONPATH`, `LD_LIBRARY_PATH`, `QT_PLUGIN_PATH`로 그 위치를 가리킵니다. 2026-12-30의 확인은 이 방법으로 했습니다(시험 250개 통과, 화면에 표시). 설치된 패키지로는 아직 돌려 보지 않았습니다.
+- pyqtgraph 0.12.4는 `stepMode=True`가 폐기 예정이라고 경고합니다. 동작은 합니다.
+
 ## 실행
 
 젯슨에서 실행합니다. SSH로 접속해 실행해도 창은 젯슨에 연결된 모니터에 뜹니다.
