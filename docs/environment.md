@@ -54,6 +54,8 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 
 ## 젯슨
 
+Jetson Nano 2GB의 값입니다. Orin Nano Super는 아래 "Jetson Orin Nano Super"에 따로 적습니다.
+
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
 | 모델 | Jetson Nano 2GB Developer Kit | 2026-12-03, `/proc/device-tree/model` |
@@ -69,7 +71,59 @@ PC는 세 대입니다. NVIDIA GPU(CUDA)는 RTX 노트북에만 있고, Vivado·
 | 화면 보호기 | `xscreensaver`가 돈다(설정 `timeout 0:30:00`, `mode one`, DPMS 꺼짐. 바꾸지 않음). 켜져 있는 동안 화면 보호기 그림이 CPU를 쓴다: 2.56 MS/s 표시기 실행에서 네 코어 합이 켜짐 233–250 %, 깨운 뒤 183 %였고 표시기의 값(늦음, 초당 그린 횟수)은 거의 같았다(판과 시각이 다른 두 측정이라 엄밀한 비교가 아님). 표시기 실행 중 `top` 한 번: 표시기 78.9 %, Xorg 42.1 %, 화면 합성 프로그램 compton 10.5 %. 측정 전에 `xscreensaver-command -deactivate`로 깨운다(권한 필요 없음. 측정 도구 `measure.sh`가 실행마다 함) | 2026-12-07, 작업 261205-board-rx `jetson-lan` 측정 기록(U2), `xscreensaver-command -time` |
 | CUDA, 컴파일러 | CUDA 10.2(`nvcc`), g++ 7.5.0, cmake 3.10.2, cuFFT(`libcufft-10-2` 10.1.2.300, 개발 파일 포함), cuDNN 8.2.1, TensorRT 8.2.1(Python 바인딩 `python3-libnvinfer` 포함). Python의 pycuda, CuPy, PyTorch, onnx, onnxruntime은 없음 | 2026-12-04, `nvcc --version`, `dpkg-query`, Python `import` |
 
+## Jetson Orin Nano Super
+
+위 "젯슨"과 아래 "연결", "제약"은 Jetson Nano 2GB에서 확인한 것입니다. 이 절은 Orin Nano Super 개발 키트에서 2026-12-29–30에 작업용 PC와 USB로 이어 확인한 것입니다. 이 저장소의 프로그램 중 이 장비에서 돌려 본 것은 단위 시험뿐입니다(아래 "단위 시험"). Nano 2GB에서 잰 수치를 이 장비의 결과로 쓰지 않습니다.
+
+| 항목 | 값 | 확인 |
+| --- | --- | --- |
+| 모델 | Jetson Orin Nano Super Developer Kit(보드가 알리는 이름은 "NVIDIA Jetson Orin Nano Engineering Reference Developer Kit Super") | 2026-12-30, `/proc/device-tree/model` |
+| 시스템 | JetPack 6.2.1(L4T R36.4.4), Ubuntu 22.04.5, 커널 5.15.148-tegra, aarch64 | 2026-12-30, `/etc/nv_tegra_release`, `/etc/os-release`, `uname` |
+| 자원 | 메모리 7,619 MB(CPU와 GPU가 함께 씀), 스왑 3,809 MB, CPU 6코어(Cortex-A78AE), 전원 모드 25W | 2026-12-30, `free -m`, `lscpu`, `nvpmodel -q` |
+| 저장 장치 | microSD 128 GB. 루트 116 GB 중 92 GB 남음 | 2026-12-30, `lsblk`, `df -h` |
+| Python | 3.10.12, numpy 1.21.5, scipy 1.8.0, matplotlib 3.5.1, OpenCV 4.8.0, TensorRT 10.3.0 | 2026-12-30, SSH로 `import` 시험 |
+| CUDA, 컴파일러 | CUDA 12.6(`nvcc` 12.6.68), cuDNN 9.3.0, TensorRT 10.3.0, g++ 11.4.0, cmake 3.22.1 | 2026-12-30, `nvcc --version`(`/usr/local/cuda/bin`에 있고 PATH에는 없음), `dpkg-query` |
+| 설치된 도구 | `git`, `curl`, `iperf3`, `nc`, Docker 28.2.2, nvidia-container-toolkit 1.16.2 | 2026-12-30 |
+| 없는 것 | `pip`, PyQt5, pyqtgraph, pyzmq, PyTorch, CuPy, onnxruntime, `iperf`. **PyQt5와 pyqtgraph가 없어 표시기(`sw/jetson/iq-viewer`)는 지금 상태로 창을 띄우지 못한다.** Ubuntu 22.04의 apt 후보는 PyQt5 5.15.6, pyqtgraph 0.12.4다(설치하지 않음). Nano 2GB에서 쓰는 pyqtgraph 0.10.0은 Python 3.10에서 없어진 `collections.Sequence`를 써서 그대로는 쓸 수 없을 것으로 보인다(소스로 읽음, 실행하지 않음) | 2026-12-30, `import` 시험, `apt-cache policy`, 패키지 소스 |
+| 단위 시험 | 소스 `d72a755`를 고치지 않고 임시 폴더에서 돌렸다. 표시기(`sw/jetson/iq-viewer/tests`) 249개 통과(그중 38개 건너뜀. PyQt5와 pyqtgraph가 없어 창 시험은 돌지 않음). 공통 모듈(`sw/shared/sdrp/tests`) 59개 중 58개 통과, 1개(`test_t8_second_client_while_streaming`) 오류(`ConnectionResetError`). 이 시험만 20번 되풀이했을 때는 모두 통과했고 원인은 가르지 않았다 | 2026-12-30 00:28–00:31, 젯슨(Python 3.10.12), 합성 입력 |
+| 펌웨어(QSPI) | 버전은 미확인. 업데이트하지 않고 JetPack 6.2.1 카드로 바로 부팅됐다. NVIDIA 문서는 36.0 이상을 요구한다. 보려면 사용자가 `sudo nvbootctrl dump-slots-info`를 실행한다 | 2026-12-29 |
+| 시각 | `Asia/Seoul`. 유선 인터넷에 연결했을 때 자동으로 맞춰졌다. Nano 2GB와 달리 PC의 시간 서버에 맞추는 설정은 없다. 인터넷 없이 다시 켰을 때의 시각은 미확인 | 2026-12-30, `timedatectl`, `timesyncd.conf` |
+| 화면 출력 | DisplayPort 하나(HDMI 없음). 모니터는 아직 연결하지 않았다. 지금은 아래 "원격 화면"으로 본다 | 2026-12-30, `/sys/class/drm` |
+| Wi-Fi | 카드는 인식된다(`wlP1p1s0`). 안테나를 떼어 둔 상태이고 연결은 시험하지 않았다 | 2026-12-30, `nmcli`, 안테나는 사용자 |
+
+### 처음 설치 (모니터 없이)
+
+| 항목 | 내용 | 확인 |
+| --- | --- | --- |
+| SD 카드 | NVIDIA의 JetPack 6.2.1 Orin Nano SD 카드 이미지(zip 11,725,610,175바이트)를 PC에서 balenaEtcher 2.1.12로 구웠다. 구운 뒤 카드의 파티션 15개가 이미지와 같았다(GUID, 시작 위치, 크기) | 2026-12-29, `unzip -t`, `Get-Partition` |
+| 첫 설정 | 모니터 없이 USB-C를 PC에 잇고 켜면 PC에 직렬 포트(`USB 직렬 장치(COMx)`)가 생긴다. Tera Term으로 115200에 열면 첫 설정 화면(약관, 언어, 시간대, 계정, 컴퓨터 이름, APP 파티션 크기)이 나온다. 네트워크는 건너뛰어도 된다. NVIDIA 문서는 USB-TTL 케이블만 안내하지만 USB-C로 됐다 | 2026-12-29, 사용자가 설정함 |
+| 계정 | 로그인하는 계정 이름과 컴퓨터 이름(`orin`)은 다르다. SSH에는 계정 이름을 쓴다 | 2026-12-30 |
+
+### PC와의 연결 (작업용 PC)
+
+| 항목 | 값 | 확인 |
+| --- | --- | --- |
+| 방식 | USB-C의 장치 모드. high-speed(USB 2.0, 480 Mb/s)로 잡힌다. 처리량은 재지 않았다 | 2026-12-30, `/sys/class/udc/*/current_speed` |
+| 주소 | PC 192.168.55.100(고정), 젯슨 192.168.55.1. **Nano 2GB와 같은 주소라 두 보드를 한 PC에 함께 꽂지 않는다** | 2026-12-30, `Get-NetIPAddress` |
+| PC 주소 고정 | 고정하기 전에는 SSH가 10번 중 6번만 됐다. 젯슨의 DHCP 기한이 15초(`/opt/nvidia/l4t-usb-device-mode/dhcpd.conf`)이고, 기한이 끝난 뒤 다시 받기까지 PC의 주소가 사라졌다. RTX 노트북과 Nano 2GB에서 본 것과 같은 원인이다. 같은 때 IPv6 링크 로컬(`fe80::1`)로는 끊기지 않았다. 고정한 뒤 30번 중 30번 됐다. 사용자가 관리자 PowerShell에서 `netsh interface ipv4 set address name="<NCM 어댑터 이름>" static 192.168.55.100 255.255.255.0`을 실행했다 | 2026-12-30, `ssh`, `Get-NetIPAddress`, 젯슨의 dhcpd 기록 |
+| 어댑터 | 젯슨이 PC에 RNDIS와 NCM 어댑터를 하나씩 만든다. NCM("UsbNcm Host Device")을 쓰고 RNDIS는 사용자가 껐다. 끄는 것만으로는 끊김이 없어지지 않았다 | 2026-12-30, `Get-NetAdapter` |
+| SSH | 키 로그인. SSH 설정에 별칭을 두고 `HostKeyAlias`를 따로 준다. Nano 2GB와 주소가 같아, 주지 않으면 호스트 키가 바뀌었다는 경고로 접속이 막힌다 | 2026-12-30 |
+| 유선 랜 | 공용망에 꽂으면 DHCP로 **공인 IP**를 받아 인터넷이 된다(링크 1000 Mb/s). 그동안 SSH(22)가 모든 주소에서 열려 있고 비밀번호 로그인이 허용되며 `ufw`는 꺼져 있다. 인터넷이 필요할 때만 꽂는다. 공인 IP 주소는 기록하지 않는다. PC의 USB 유선 랜 어댑터에 직접 이으면 양쪽 모두 1 Gb/s로 연결된다. 젯슨 쪽(`enP8p1s0`)에 고정 주소를 아직 주지 않아 이 길로는 통신하지 않았다 | 2026-12-30, `ip addr`, `ss -ltn`, `systemctl is-active ufw`, `/sys/class/net/enP8p1s0/speed`, `Get-NetAdapter` |
+
+### 원격 화면 (VNC)
+
+| 항목 | 값 | 확인 |
+| --- | --- | --- |
+| 구성 | 젯슨의 TigerVNC 1.12.0이 모니터와 상관없는 가상 화면 `:1`(1600x900)을 만들고 그 안에서 XFCE 4.16을 돌린다. PC는 TigerVNC 뷰어 1.16.2로 SSH 터널을 지나 접속한다. 사용자가 뷰어로 화면을 열었다 | 2026-12-30, 화면 캡처, 사용자 |
+| 설치 | 사용자가 `sudo apt-get install --no-install-recommends --no-upgrade tigervnc-standalone-server tigervnc-tools xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfce4-terminal thunar`를 실행했다. 모의 실행에서 새로 설치 29개, 올림 0개, 지움 0개 | 2026-12-30, `apt-get -s` |
+| 켜고 끄기 | 젯슨의 `~/bin/orin-vnc start`, `stop`, `status`. 안에서 `tigervncserver :1 -localhost yes -SecurityTypes None`을 실행한다. 젯슨을 다시 켜면 자동으로 뜨지 않는다. 작업용 PC에서는 바탕화면의 `Orin VNC.cmd`가 켜기, 터널, 뷰어를 한 번에 한다(이 파일들은 저장소에 없음) | 2026-12-30 |
+| 접속 범위 | VNC 비밀번호는 없다. 대신 젯슨 안(127.0.0.1, ::1)의 5901에서만 받으므로 밖에서는 SSH로 로그인해야 쓸 수 있다 | 2026-12-30, `ss -ltn` |
+| 자원 | 켜기 전 available 6,766 MB, 켠 뒤 6,255 MB. 측정할 때는 끈다 | 2026-12-30, `free -m` |
+| 한계 | 모니터에 나오는 기본 데스크톱(`:0`)과는 다른 화면이다. 이 화면의 OpenGL이 GPU로 가속되는지는 미확인 | 2026-12-30 |
+
 ## 연결
+
+Jetson Nano 2GB의 연결입니다. Orin Nano Super는 위 "PC와의 연결"을 봅니다.
 
 아래 값은 2026-12-03–04에 작업용 PC와 젯슨을 연결해 확인한 것입니다. RTX 노트북은 2026-12-07에 주소 고정, SSH 키, 시간 서버, 방화벽 규칙(TCP 5000)을 설정했습니다(위 "RTX 노트북"의 "젯슨 연결").
 
