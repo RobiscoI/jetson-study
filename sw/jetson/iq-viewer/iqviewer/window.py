@@ -336,8 +336,10 @@ class MainWindow(QtWidgets.QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        # 세로 막대가 생겨도 칸이 좁아지지 않게 막대 폭만큼 넓게 잡는다.
-        scroll.setFixedWidth(panel.sizeHint().width() + scroll.verticalScrollBar().sizeHint().width())
+        # 세로 막대가 생겨도 칸이 좁아지지 않게 막대 폭만큼 넓게 잡는다. 글꼴이 좁으면 권장 폭이 칸의 최소 폭보다
+        # 작게 나오므로(Orin의 화면에서 362 대 430) 둘 중 큰 쪽을 쓴다. 작은 쪽을 쓰면 칸의 오른쪽 끝이 잘린다.
+        width = max(panel.sizeHint().width(), panel.minimumWidth())
+        scroll.setFixedWidth(width + scroll.verticalScrollBar().sizeHint().width())
         self.panel_scroll = scroll
         return scroll
 

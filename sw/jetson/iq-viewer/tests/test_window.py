@@ -679,6 +679,23 @@ class StatusAndLayoutWindowTest(unittest.TestCase):
         """그래프 위의 글이 떠 있는 그래프 이름 -> 글자."""
         return dict((name, label.text()) for name, label in win.stale_labels.items() if not label.isHidden())
 
+    def test_panel_scroll_shows_the_whole_panel_with_a_narrow_font(self):
+        """글꼴이 좁아 칸의 권장 폭이 최소 폭보다 작아도 스크롤 영역이 칸을 다 보인다(작업 261230-orin-port).
+
+        Orin의 화면(Sans Serif 9)에서는 권장 폭이 362로 최소 폭 430보다 작았고, 칸의 오른쪽 끝이 잘렸다.
+        """
+        from PyQt5 import QtGui
+        old = self.app.font()
+        self.addCleanup(self.app.setFont, old)
+        small = QtGui.QFont(old)
+        small.setPointSize(5)
+        self.app.setFont(small)
+        win = self.make([])
+        panel = win.panel_scroll.widget()
+        bar = win.panel_scroll.verticalScrollBar().sizeHint().width()
+        self.assertLess(panel.sizeHint().width(), panel.minimumWidth())      # 이 시험이 보려는 조건
+        self.assertGreaterEqual(win.panel_scroll.width(), panel.minimumWidth() + bar)
+
     def test_status_strip_follows_state(self):
         win = self.make([])
         self.assertEqual(win.status_level, view.LEVEL_IDLE)             # FR-01, FR-02: 시작 전
