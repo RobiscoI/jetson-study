@@ -227,7 +227,7 @@ New-NetFirewallRule -DisplayName "SDRP 5000 UDP (Jetson USB)" -Direction Inbound
 ## 시험
 
 ```bash
-# 저장소 최상위에서. 단위 시험 284개
+# 저장소 최상위에서. 단위 시험 286개
 matlab -batch "cd sw/host/matlab-sg; r = runtests('tests'); disp(table(r)); assertSuccess(r)"
 ```
 
