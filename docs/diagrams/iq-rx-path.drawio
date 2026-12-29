@@ -1,0 +1,127 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="iq-rx-path" name="IQ 수신 경로">
+    <mxGraphModel adaptiveColors="auto" grid="0" page="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="보드가 랜으로 보낸 IQ가 젯슨 그래프가 되기까지 — 지나는 곳과 기다리는 곳" style="text;html=1;fontSize=20;fontStyle=1;align=left;verticalAlign=middle;fontColor=#1B1F24;" vertex="1" parent="1">
+          <mxGeometry x="20" y="8" width="960" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="A" value="① 7020-SDR 보드 — 팀 펌웨어, 운영체제 없음(bare-metal)" style="swimlane;startSize=28;html=1;fontSize=14;fontStyle=1;align=left;spacingLeft=10;fillColor=#F6F9FF;strokeColor=#D5DAE1;fontColor=#1B1F24;" vertex="1" parent="1">
+          <mxGeometry x="20" y="56" width="960" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="Ai" value="" style="shape=image;html=1;imageAspect=0;aspect=fixed;image=https://icons.diagrams.net/assets/material-symbols/1/Developer_Board.svg" vertex="1" parent="A">
+          <mxGeometry x="14" y="52" width="44" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="a1" value="AD9361&lt;br&gt;&lt;small&gt;RF → 12비트 IQ&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="A">
+          <mxGeometry x="76" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="a2" value="PL(FPGA) · DMA&lt;br&gt;&lt;small&gt;샘플을 메모리로 옮김&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="A">
+          <mxGeometry x="252" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ea2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="a1" target="a2" parent="A">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a3" value="DDR 링 64 MiB&lt;br&gt;&lt;small&gt;보내기 전 대기&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#F3EEFF;strokeColor=#B9A6F0;fontColor=#1B1F24;" vertex="1" parent="A">
+          <mxGeometry x="428" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ea3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="a2" target="a3" parent="A">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a4" value="펌웨어 폴링 루프&lt;br&gt;&lt;small&gt;ICD 서버 · 256 KiB씩&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="A">
+          <mxGeometry x="604" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ea4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="a3" target="a4" parent="A">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a5" value="lwIP + 이더넷 MAC&lt;br&gt;&lt;small&gt;TCP 5000&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="A">
+          <mxGeometry x="780" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ea5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="a4" target="a5" parent="A">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="C" value="③ 젯슨 — 리눅스 커널" style="swimlane;startSize=28;html=1;fontSize=14;fontStyle=1;align=left;spacingLeft=10;fillColor=#FFF7F2;strokeColor=#D5DAE1;fontColor=#1B1F24;" vertex="1" parent="1">
+          <mxGeometry x="20" y="264" width="960" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="Ci" value="" style="shape=image;html=1;imageAspect=0;aspect=fixed;image=https://icons.diagrams.net/assets/material-symbols/1/Dns.svg" vertex="1" parent="C">
+          <mxGeometry x="14" y="52" width="44" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="c1" value="NIC 드라이버&lt;br&gt;&lt;small&gt;프레임 수신 · 인터럽트&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="C">
+          <mxGeometry x="780" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2" value="softirq · NAPI&lt;br&gt;&lt;small&gt;여러 프레임을 묶어 처리&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="C">
+          <mxGeometry x="604" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ec2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="c1" target="c2" parent="C">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c3" value="IP&lt;br&gt;&lt;small&gt;주소 · 검사합&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="C">
+          <mxGeometry x="428" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ec3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="c2" target="c3" parent="C">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c4" value="TCP / UDP&lt;br&gt;&lt;small&gt;순서 · 재전송 · 수신 창&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="C">
+          <mxGeometry x="252" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ec4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="c3" target="c4" parent="C">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c5" value="소켓 수신 버퍼&lt;br&gt;&lt;small&gt;포트 번호로 찾음&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#F3EEFF;strokeColor=#B9A6F0;fontColor=#1B1F24;" vertex="1" parent="C">
+          <mxGeometry x="76" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ec5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="c4" target="c5" parent="C">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="D" value="④ 젯슨 — 응용 프로그램 (Python 표시기)" style="swimlane;startSize=28;html=1;fontSize=14;fontStyle=1;align=left;spacingLeft=10;fillColor=#F3FAF5;strokeColor=#D5DAE1;fontColor=#1B1F24;" vertex="1" parent="1">
+          <mxGeometry x="20" y="408" width="960" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="Di" value="" style="shape=image;html=1;imageAspect=0;aspect=fixed;image=https://icons.diagrams.net/assets/material-symbols/1/Bar_Chart.svg" vertex="1" parent="D">
+          <mxGeometry x="14" y="52" width="44" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="d1" value="수신 스레드 icd-rx&lt;br&gt;&lt;small&gt;recv · 헤더 16 B 검사&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="D">
+          <mxGeometry x="76" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="d2" value="원형 버퍼 2^20 샘플&lt;br&gt;&lt;small&gt;최신 것만 남김&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#F3EEFF;strokeColor=#B9A6F0;fontColor=#1B1F24;" vertex="1" parent="D">
+          <mxGeometry x="252" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ed2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="d1" target="d2" parent="D">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="d3" value="화면 타이머 50 ms&lt;br&gt;&lt;small&gt;최신 구간을 꺼냄&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="D">
+          <mxGeometry x="428" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ed3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="d2" target="d3" parent="D">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="d4" value="연산 dsp.py&lt;br&gt;&lt;small&gt;창 · FFT · 평균 · dBFS&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#EEF4FF;strokeColor=#9DB8F2;fontColor=#1B1F24;" vertex="1" parent="D">
+          <mxGeometry x="604" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ed4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="d3" target="d4" parent="D">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="d5" value="그래프 6종&lt;br&gt;&lt;small&gt;초당 최대 20회&lt;/small&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#E7F6EC;strokeColor=#8BCB9F;fontColor=#1B1F24;" vertex="1" parent="D">
+          <mxGeometry x="780" y="46" width="160" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="ed5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="d4" target="d5" parent="D">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="bar" value="② 랜선 — 이더넷 프레임(MTU 1500 B) · IQ 4 B/샘플 · 1 Gb/s면 1채널 약 29 MS/s까지(계산)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;fillColor=#F2F4F7;strokeColor=#B8C0CC;fontColor=#1B1F24;" vertex="1" parent="1">
+          <mxGeometry x="20" y="200" width="960" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="note" value="느리면 뒤에서 앞으로 밀린다(TCP): 응용이 늦음 → 소켓 수신 버퍼가 참 → 수신 창 0 → 보드의 링 64 MiB가 참 → 보드가 ACK(STOP, -5)로 끝냄. UDP는 밀리지 않고 소켓 수신 버퍼에서 버려진다. 보라색 칸 = 기다리는 곳(버퍼)" style="shape=note;size=14;whiteSpace=wrap;html=1;fontSize=12;align=left;spacingLeft=8;spacingRight=8;fillColor=#FFF9DB;strokeColor=#E9D58A;fontColor=#1B1F24;" vertex="1" parent="1">
+          <mxGeometry x="20" y="552" width="960" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="x1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="a5" target="bar" parent="1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="bar" target="c1" parent="1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x3" value="recv()로 복사" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#8A94A6;fontColor=#5A626E;edgeVersion=1;" edge="1" source="c5" target="d1" parent="1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
