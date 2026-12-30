@@ -25,7 +25,7 @@
         <mxCell id="b1" value="섞기&lt;br&gt;(LO)&lt;br&gt;I, Q로" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3B7BBF;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
           <mxGeometry x="215" y="140" width="90" height="70" as="geometry"/>
         </mxCell>
-        <mxCell id="b2" value="ADC&lt;br&gt;12비트" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3B7BBF;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+        <mxCell id="b2" value="ADC&lt;br&gt;Σ-Δ 방식" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3B7BBF;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
           <mxGeometry x="325" y="140" width="90" height="70" as="geometry"/>
         </mxCell>
         <mxCell id="b3" value="HB3&lt;br&gt;÷2" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3B7BBF;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">

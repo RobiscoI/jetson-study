@@ -79,10 +79,10 @@
 
 ## 현재 상태
 
-- **현재 단계**: 순서 1 `chain-budget`의 3.4 구현 승인 대기(2026-12-30 18:36). 산출물은 `docs/chain-budget.md`, `docs/references/datasheets/README.md`, `docs/diagrams/signal-chain.drawio`. 네 단위의 3.3은 2026-12-30 18:08 사용자 승인으로 끝남
+- **현재 단계**: 순서 1 `chain-budget`의 3.4 구현 승인 대기(2026-12-30 18:36에 요청. 19:29에 AD9361 데이터시트와 UG-570의 값을 채워 다시 요청). 산출물은 `docs/chain-budget.md`, `docs/references/datasheets/README.md`, `docs/diagrams/signal-chain.drawio`. 네 단위의 3.3은 2026-12-30 18:08 사용자 승인으로 끝남
 - **다음 단계**: 순서 2 `spec-link` 앞부분의 3.4(PC) → 순서 3 `pc-ui`(시작할 때 작업용 PC에 PyQt5·pyqtgraph 설치) → 순서 4 `gpu-fft`(Orin). `spec-link` 뒷부분의 3.3은 순서 4 뒤에 쓴다
-- **대기 중인 결정**: `chain-budget`의 3.4 승인. AD9361 데이터시트와 UG-570을 받지 못한 채로 승인할지(FR-01은 일부만 충족)
-- **마지막 갱신**: 2026-12-30T18:36+09:00
+- **대기 중인 결정**: `chain-budget`의 3.4 승인
+- **마지막 갱신**: 2026-12-30T19:48+09:00
 
 ## 이어서 할 일
 
@@ -91,5 +91,5 @@
 - 가정 A-03(Orin에 cuFFT 개발 파일이 있다)은 2026-12-30 13:38에 Orin에서 직접 확인함(패키지, 헤더, `nvcc`와 CMake 빌드, 실행). CMake는 PATH에 `/usr/local/cuda/bin`이 있어야 CUDA 컴파일러를 찾는다. 확인에 쓴 시험용 소스는 Orin의 `~/tmp/cufftprobe/`에만 있고 저장소에 없다(3.4에서 저장소 코드로 다시 잼)
 - Orin은 13:38에 다른 세션이 측정을 끝내 비었다(그 세션의 결과 폴더 `~/jetson-study/output/run-132/`는 지우지 않는다). Orin을 길게 쓰기 전에는 다른 세션에 알린다
 - Notion 정리는 "Notion 교재 정리" 창이 맡는다. 단계가 끝나 커밋할 때마다 그 창에 커밋과 옮길 내용을 알린다
-- `chain-budget`에서 남은 것: AD9361 데이터시트와 UG-570 PDF를 받지 못했다(2026-12-30 18:1x, 제조사 사이트가 응답하지 않음). 사용자가 브라우저로 받아 `docs/references/datasheets/`에 두면 목록에 판·SHA-256·쪽 번호를 채우고 `docs/chain-budget.md` 근거 표의 "다시 볼 것" 두 줄을 고친다. 그림은 XML 형식만 확인했고 draw.io 화면으로 열어 보지는 않았다
+- `chain-budget`: AD9361 데이터시트(Rev. G)와 UG-570(Rev. A)은 사용자가 받아 주어 2026-12-30에 `docs/references/datasheets/`에 두고(커밋하지 않음) 값을 채웠다. ADC 속도의 한계(25–640 MHz)는 두 문서에 없어 ADI 웹 문서(25)와 드라이버 상수(640)로 남았다. 그림은 XML 형식만 확인했고 draw.io 화면으로 열어 보지는 않았다
 - 보드 담당자에게 물을 것(문서의 "아직 모르는 것"): 팀 보고 파일 `continuous_ring64_300s.json`이 실제 보드 것인지, 1채널 목표 대역폭이 20 MHz인지 10 MHz인지, 다른 샘플 속도의 ADC 속도(콘솔의 `APPLIED` 줄), 샘플 값의 범위
