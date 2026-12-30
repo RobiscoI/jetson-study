@@ -96,3 +96,18 @@
   - 세 단위 모두 Orin 없이 PC에서 할 수 있어 계획을 함께 썼다. 승인은 단위마다 받는다(한 메시지로 셋을 승인해도 됨)
   - 대화에서 말한 젯슨 → PC 데이터량 "약 0.33 MB/s"는 선 하나만 셈한 값이었다. 평균과 최대 유지 두 선을 보내면 4096점·초당 20장에서 약 0.66 MB/s다
 - **결정한 사람**: AI 도우미(산출물 작성), 승인은 사용자 대기
+
+---
+
+## 가정 A-03 확인과 gpu-fft의 3.3 구현 계획
+
+- **시각**: 2026-12-30T13:42+09:00
+- **사건**: 가정 확인, 산출물 작성, 승인 요청
+- **단계**: 3.3 구현 계획 (`gpu-fft`)
+- **내용**:
+  - 다른 세션("현재 작업 분담")이 13:38에 Orin 측정이 끝났다고 알려 와 Orin을 쓰기 시작함(13:38:44 Orin 시각이 PC와 몇 초 안에서 같음, available 6,310 MB, 전원 모드 25W, 그 세션의 프로그램 없음)
+  - 가정 A-03을 Orin에서 직접 확인: `libcufft-12-6`·`libcufft-dev-12-6` 11.2.6.59-1, `cufft.h`(`CUFFT_VERSION 11206`), `nvcc` 12.6.68. 시험용 소스 한 개를 `nvcc`와 CMake로 빌드해 실행함(묶음 FFT, 톤의 dBFS가 셈한 값과 같음). CMake는 PATH에 `/usr/local/cuda/bin`이 없으면 CUDA 컴파일러를 못 찾음
+  - 시험용 소스는 Orin의 `~/tmp/cufftprobe/`와 PC의 임시 폴더에만 두었다. 저장소 코드가 아니며 `gpu-fft`의 구현이 아니다. 거기서 나온 속도(4096점·50% 겹침·25.6 MS/s 기준 실시간 비율 약 0.04–0.21, 한 차례)는 계획의 근거로만 쓰고 NFR-02의 값으로 쓰지 않는다
+  - `construction/gpu-fft/design.md`를 씀: C 함수(`sg_create`, `sg_push`, `sg_gap`, `sg_take`, `sg_counters`, `sg_destroy`, `sg_strerror`, `sg_version`), GPU 안의 차례(창 곱하는 커널 → cuFFT 묶음 계획 → 누적 커널), 새 폴더 `sw/jetson/spec-gpu/`, 시험 아홉
+  - `inception/requirements.md`의 A-03 상태를 "확인함"으로 고침
+- **결정한 사람**: AI 도우미(확인, 산출물 작성), 승인은 사용자 대기
