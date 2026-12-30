@@ -3,7 +3,7 @@
 신호 사슬의 속도 계산([`docs/chain-budget.md`](../../chain-budget.md))에 쓴 문서의 목록이다.
 받은 파일은 이 폴더에 두지만 커밋하지 않는다(`.gitignore`). 다시 받을 때는 아래 주소를 쓰고, SHA-256으로 같은 판인지 확인한다.
 
-- 받은 날: 2026-12-30, 작업용 PC
+- 받은 날: 2026-12-30. AD9361 문서 둘은 사용자가 받아 작업용 PC에 두었고, 나머지는 AI 도우미가 작업용 PC에서 받았다
 - 값을 읽은 쪽 번호는 PDF의 쪽 번호(첫 장이 1)다
 
 ## 받아서 읽은 문서
@@ -19,7 +19,7 @@
 | FPGA IP | AXI DMAC (ADI HDL 문서, 웹 문서) | 판 표기 없음. 2026-12-30에 읽음 | https://analogdevicesinc.github.io/hdl/library/axi_dmac/index.html | `adi-hdl-axi_dmac.html` | `eb0c05ba65982f3e922f54d426b46ad7d70ed7195b00916a5cf9a9766e657538` | 레지스터 `X_LENGTH` = 옮길 바이트 수 − 1. `DMA_LENGTH_WIDTH`(기본 24비트) |
 
 - AMD 문서는 위 주소가 보기 화면이라 PDF가 바로 내려오지 않는다. 화면의 내려받기 단추를 쓰거나, 문서 사이트의 검색으로 문서 번호를 찾아 받는다
-- AD9361 문서 둘은 사용자가 받아 주었다(작업용 PC의 내려받기 도구에는 `www.analog.com`이 응답하지 않았다). 첫 장과 PDF의 문서 정보로 제목과 판을 확인했다. UG-570의 주소는 ADI 문서 사이트의 AD9361 설명 쪽이 거는 것이다(https://analogdevicesinc.github.io/system-level/solutions/reference-designs/fmcomms2/common/ad9361_ad9363_ad9364_general_description/)
+- AD9361 문서 둘을 사용자가 받은 까닭은 AI 도우미가 쓰는 명령줄 내려받기에 `www.analog.com`이 응답하지 않아서다. 첫 장과 PDF의 문서 정보로 제목과 판을 확인했다. UG-570의 주소는 ADI 문서 사이트의 AD9361 설명 쪽이 거는 것이다(https://analogdevicesinc.github.io/system-level/solutions/reference-designs/fmcomms2/common/ad9361_ad9363_ad9364_general_description/)
 - **번호가 같은 다른 문서에 주의**: AMD의 UG570은 "UltraScale Architecture Configuration User Guide"로, UltraScale FPGA의 설정 안내서다. AD9361과 관계없고 이 보드의 칩(Zynq-7020)에도 해당하지 않는다
 - 웹 문서는 판 번호가 없어 읽은 날과 그날 받은 HTML의 SHA-256을 적었다. 내용이 바뀌면 값이 달라진다
 

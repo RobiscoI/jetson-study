@@ -82,7 +82,7 @@
 - **현재 단계**: 순서 1 `chain-budget`의 3.4 구현 승인 대기(2026-12-30 18:36에 요청. 19:29에 AD9361 데이터시트와 UG-570의 값을 채워 다시 요청). 산출물은 `docs/chain-budget.md`, `docs/references/datasheets/README.md`, `docs/diagrams/signal-chain.drawio`. 네 단위의 3.3은 2026-12-30 18:08 사용자 승인으로 끝남
 - **다음 단계**: 순서 2 `spec-link` 앞부분의 3.4(PC) → 순서 3 `pc-ui`(시작할 때 작업용 PC에 PyQt5·pyqtgraph 설치) → 순서 4 `gpu-fft`(Orin). `spec-link` 뒷부분의 3.3은 순서 4 뒤에 쓴다
 - **대기 중인 결정**: `chain-budget`의 3.4 승인
-- **마지막 갱신**: 2026-12-30T19:48+09:00
+- **마지막 갱신**: 2026-12-30T20:01+09:00
 
 ## 이어서 할 일
 
