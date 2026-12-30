@@ -53,8 +53,11 @@ SPEC_LISTEN ip=127.0.0.1 port=5300 format=SPF1          <- PC의 접속을 기�
 SPEC_BOARD_START host=127.0.0.1 port=5000 fc_hz=...     <- 보드가 설정을 받아들였고 IQ가 오기 시작함
 SPEC_PC_CONNECT ip=127.0.0.1 port=...                   <- PC가 접속함
 SPEC_BOARD_STOP requested status=0 (OK)                 <- Ctrl+C 뒤: STOP을 보냈고 보드가 답함
+SPEC_PC_CLOSE reason=server_closed                      <- PC가 붙어 있었으면 그 접속을 닫음
 SPECREF {"frames_done": ..., "samples_dropped": 0, "samples_lost": 0, ...}
 ```
+
+보드가 아직 없으면 `SPEC_BOARD_LOST TimeoutError: timed out` 같은 줄이 나옵니다. 보드를 띄우면 스스로 이어집니다.
 
 받아서 그리는 PC 화면은 다음 단위(`pc-ui`)에서 만듭니다. 그 전에는 위 `e2e_check.py`가 PC 자리를 대신합니다.
 
@@ -91,7 +94,7 @@ MATLAB SG를 보드 대신 쓰려면 `--fs 2000000 --full-scale 32767`을 줍니
 
 | 이름 | 뜻 | 정상 |
 | --- | --- | --- |
-| `samples_lost` | 보드에서 오지 않은 샘플 | 0 |
+| `samples_lost` | 보드에서 오지 않은 샘플. 모의 보드는 샘플을 버리지 않으므로 늘 0. 받기가 따라갔는지는 모의 보드의 `FWBOARD` 줄에서 `max_backlog_bytes`(보드에 밀린 양)가 64 MiB보다 작은지로 봄 | 0 |
 | `samples_dropped` | 받았지만 계산이 밀려 버린 샘플. 0이 아니면 이 기기가 그 샘플 속도를 못 따라감 | 0 |
 | `results_dropped` | PC가 없거나 느려서 버린 결과. 이 값이 늘어도 IQ를 놓친 것은 아님 | PC가 붙어 있는 동안 늘지 않음 |
 | `frames_done` | 계산한 프레임. 끊김이 없으면 `(samples_in − nfft) ÷ hop`의 몫 + 1 | 셈과 같음 |

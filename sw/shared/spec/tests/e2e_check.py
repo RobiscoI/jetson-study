@@ -98,6 +98,9 @@ def run_once(args):
             abs(result["results_per_s"] - 1000.0 / args.period_ms) <= 1.0,
         "빠진 샘플, 버린 샘플, 순서 오류 0":
             (sent["samples_lost"], sent["samples_dropped"], sent["seq_errors"]) == (0, 0, 0),
+        # 모의 보드는 받는 쪽이 느려도 샘플을 버리지 않고 기다렸다 몰아 보낸다. 그래서 "빠진 샘플 0"만으로는 받기가
+        # 따라갔다고 할 수 없고, 실제 보드의 링(64 MiB)이 넘칠 만큼 밀렸는지를 함께 본다.
+        "보드에 밀린 양이 링(64 MiB)보다 작음": not from_board["ring_would_overflow"],
         "받은 결과의 순번이 이어짐": all(b.seq == a.seq + 1 for a, b in zip(headers, headers[1:])),
         "모든 결과에서 계산한 프레임 = 받은 샘플로 셈한 수":
             all(h.frames_done == (h.samples_in - h.nfft) // h.hop + 1 for h in headers),
@@ -140,10 +143,11 @@ def main(argv=None):
     for index in range(args.runs):
         result = run_once(args)
         record["runs"].append(result)
-        print("E2E {}/{} {} {:.2f}장/s {:.3f} MB/s 간격 {}ms 늦음 {}ms 봉우리 {:.3f} MHz {} dBFS{}".format(
+        print("E2E {}/{} {} {:.2f}장/s {:.3f} MB/s 간격 {}ms 늦음 {}ms 봉우리 {:.3f} MHz {} dBFS 보드에 밀린 양 {:.2f} MB{}".format(
             index + 1, args.runs, "FAIL" if result["failed"] else "PASS", result["results_per_s"],
             result["bytes_per_s"] / 1e6, result["interval_ms"], result["lateness_ms"], result["peak_hz"] / 1e6,
-            result["peak_dbfs"], " 실패: " + "; ".join(result["failed"]) if result["failed"] else ""))
+            result["peak_dbfs"], result["board_max_backlog_bytes"] / 1e6,
+            " 실패: " + "; ".join(result["failed"]) if result["failed"] else ""))
         sys.stdout.flush()
     if args.output:
         folder = os.path.dirname(os.path.abspath(args.output))
