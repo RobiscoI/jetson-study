@@ -24,10 +24,11 @@
 | 대상 | 문서 | 받는 주소 | 상태 |
 | --- | --- | --- | --- |
 | RF 칩 | AD9361 데이터시트 | https://www.analog.com/media/en/technical-documentation/data-sheets/AD9361.pdf | 받지 못함. 2026-12-30 18:1x에 작업용 PC에서 `www.analog.com`이 응답하지 않았다(연결 끊김과 시간 초과. PDF 주소와 첫 화면 모두, 여러 번) |
-| RF 칩 | AD9361 Reference Manual (UG-570) | https://www.analog.com/media/en/technical-documentation/user-guides/ad9361.pdf | 받지 못함. 같은 까닭 |
+| RF 칩 | AD9361 Reference Manual (UG-570) | https://www.analog.com/media/en/technical-documentation/user-guides/AD9361_Reference_Manual_UG-570.pdf | 받지 못함. 같은 까닭. 주소는 ADI 문서 사이트의 AD9361 설명 쪽이 거는 것이다(https://analogdevicesinc.github.io/system-level/solutions/reference-designs/fmcomms2/common/ad9361_ad9363_ad9364_general_description/) |
 | 랜 PHY | RTL8211E 데이터시트 | 미정(제조사가 공개 주소로 주지 않음) | 받지 않음 |
 
 - AD9361 문서 둘은 사용자가 브라우저로 받아 이 폴더에 두면 판과 SHA-256, 쪽 번호를 채운다. 그때까지 계산 문서에서 이 칩의 값은 위 ADI 웹 문서와 팀 저장소에 든 ADI 드라이버 소스를 근거로 적었고, 데이터시트로 다시 볼 항목을 계산 문서의 "근거 표"에 표시했다
+- **번호가 같은 다른 문서에 주의**: AMD의 UG570은 "UltraScale Architecture Configuration User Guide"로, UltraScale FPGA의 설정 안내서다. AD9361과 관계없고 이 보드의 칩(Zynq-7020)에도 해당하지 않는다. 받을 것은 Analog Devices의 "AD9361 Reference Manual"이다
 - 계획에 넣었던 AXI DMA 제품 안내서(PG021)는 쓰지 않는다. 팀 보드의 로직은 Xilinx AXI DMA가 아니라 ADI의 AXI DMAC를 쓴다(팀 저장소 `aa2e848`의 `rx_board.c`가 `axi_dmac`를 씀)
 - Zynq-7000 기술 참고서(UG585)는 웹 문서로만 제공되고(https://docs.amd.com/r/en-US/ug585-zynq-7000-SoC-TRM) 이번 계산에는 쓰지 않았다
 
