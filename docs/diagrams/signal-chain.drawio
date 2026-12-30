@@ -1,0 +1,148 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="signal-chain" name="신호 사슬의 속도">
+    <mxGraphModel adaptiveColors="auto" grid="0" page="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="신호 사슬의 속도 — 부팅 설정(1채널, 채널 대역폭 20 MHz, 25.6 MS/s)일 때 단마다 흐르는 양" style="text;html=1;whiteSpace=wrap;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;fontSize=20;fontStyle=1;align=left;" vertex="1" parent="1">
+          <mxGeometry x="20" y="8" width="1500" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="sub" value="값의 근거와 계산은 docs/chain-budget.md. 보드 쪽 숫자는 팀 소스의 설정값이며 실제 보드에서 확인한 값이 아니다." style="text;html=1;whiteSpace=wrap;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;fontSize=12;align=left;fontColor=#57606A;" vertex="1" parent="1">
+          <mxGeometry x="20" y="44" width="1500" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="gA" value="① 신호원" style="swimlane;startSize=28;html=1;rounded=1;arcSize=4;fillColor=#EEF1F4;strokeColor=#8C959F;fontSize=13;fontStyle=1;fontColor=#1B1F24;swimlaneFillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="20" y="90" width="150" height="250" as="geometry"/>
+        </mxCell>
+        <mxCell id="a1" value="신호 발생기&lt;br&gt;또는 안테나" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#8C959F;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="35" y="140" width="120" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="a2" value="중심 주파수&lt;br&gt;70 MHz – 6 GHz&lt;br&gt;(시험 설정값은 2437 MHz.&lt;br&gt;지금까지는 합성 입력)" style="text;html=1;whiteSpace=wrap;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;fontSize=11;fontColor=#57606A;" vertex="1" parent="1">
+          <mxGeometry x="30" y="230" width="130" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="gB" value="② RF 칩 AD9361 — 주파수 내리기와 속도 낮추기를 모두 여기서 한다" style="swimlane;startSize=28;html=1;rounded=1;arcSize=4;fillColor=#E7F1FB;strokeColor=#3B7BBF;fontSize=13;fontStyle=1;fontColor=#1B1F24;swimlaneFillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="200" y="90" width="560" height="250" as="geometry"/>
+        </mxCell>
+        <mxCell id="b1" value="섞기&lt;br&gt;(LO)&lt;br&gt;I, Q로" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3B7BBF;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="215" y="140" width="90" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="b2" value="ADC&lt;br&gt;12비트" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3B7BBF;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="325" y="140" width="90" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="b3" value="HB3&lt;br&gt;÷2" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3B7BBF;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="435" y="140" width="90" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="b4" value="HB2&lt;br&gt;÷2" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3B7BBF;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="545" y="140" width="90" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="b5" value="HB1 ÷2&lt;br&gt;FIR 건너뜀" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3B7BBF;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="655" y="140" width="90" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="b6" value="BBPLL 819.2 MHz(기준 클록 40 MHz에서) → ADC 204.8 MS/s → 102.4 → 51.2 → 25.6 MS/s&lt;br&gt;ADC는 내보내는 속도의 8배로 돈다. 낮추는 비율 2·2·2&lt;br&gt;다른 샘플 속도의 ADC 속도는 계산값뿐(보드에서 확인 필요)" style="text;html=1;whiteSpace=wrap;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;fontSize=11;fontColor=#57606A;" vertex="1" parent="1">
+          <mxGeometry x="215" y="230" width="530" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="gC" value="③ Zynq-7020 — FPGA에 DDC 없음" style="swimlane;startSize=28;html=1;rounded=1;arcSize=4;fillColor=#EAF6EC;strokeColor=#3F8F4F;fontSize=13;fontStyle=1;fontColor=#1B1F24;swimlaneFillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="790" y="90" width="380" height="250" as="geometry"/>
+        </mxCell>
+        <mxCell id="c1" value="수신 로직&lt;br&gt;12비트를&lt;br&gt;int16으로" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3F8F4F;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="805" y="140" width="100" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="c2" value="DMA&lt;br&gt;256 KiB 블록&lt;br&gt;2.56 ms마다" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3F8F4F;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="925" y="140" width="100" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="c3" value="DDR 링&lt;br&gt;64 MiB&lt;br&gt;약 0.66초분" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#3F8F4F;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="1045" y="140" width="110" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="c4" value="복소 샘플 하나 = 4바이트(I, Q 각 int16. 값은 ±2048 안일 것, 보드 확인 전)&lt;br&gt;블록 하나 = 65,536샘플&lt;br&gt;링이 차면 보드는 수신을 멈춘다(소스에서 읽은 동작). 젯슨은 늘 제때 받아야 한다" style="text;html=1;whiteSpace=wrap;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;fontSize=11;fontColor=#57606A;" vertex="1" parent="1">
+          <mxGeometry x="805" y="230" width="350" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="gD" value="④ 랜선" style="swimlane;startSize=28;html=1;rounded=1;arcSize=4;fillColor=#FFF4E0;strokeColor=#C98A1B;fontSize=13;fontStyle=1;fontColor=#1B1F24;swimlaneFillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="90" width="150" height="250" as="geometry"/>
+        </mxCell>
+        <mxCell id="d1" value="TCP, 팀 ICD&lt;br&gt;1 Gb/s" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#C98A1B;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="1215" y="140" width="120" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="d2" value="선 위 약 863 Mb/s&lt;br&gt;(86%)&lt;br&gt;남는 여유 약 16 MB/s&lt;br&gt;100 Mb/s면 안 됨" style="text;html=1;whiteSpace=wrap;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;fontSize=11;fontColor=#57606A;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="230" width="130" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="gE" value="⑤ 젯슨 Orin Nano Super — 모든 프레임을 GPU로 FFT하고 합친다" style="swimlane;startSize=28;html=1;rounded=1;arcSize=4;fillColor=#F3EAFB;strokeColor=#7B4FB3;fontSize=13;fontStyle=1;fontColor=#1B1F24;swimlaneFillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="20" y="400" width="900" height="230" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" value="받기&lt;br&gt;seq, first_sample 검사" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#7B4FB3;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="35" y="450" width="150" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" value="GPU(cuFFT)&lt;br&gt;4096점, 50% 겹침&lt;br&gt;초당 12,500장" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#7B4FB3;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="215" y="450" width="190" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" value="합치기&lt;br&gt;50 ms 동안의 625장 →&lt;br&gt;평균 1장 + 최대 유지 1장" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#7B4FB3;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="435" y="450" width="190" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" value="보내기&lt;br&gt;형식 SPF1&lt;br&gt;초당 20장" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#7B4FB3;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="655" y="450" width="150" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" value="CPU(numpy) 한 프로세스는 4096점·50% 겹침에서 실시간 비율 2.03으로 못 따라간다(Orin, 합성, 2026-12-30, 미리 본 값). GPU 계산과 PC로 보내기는 설계값이며 구현 전이다.&lt;br&gt;지금 표시기는 50 ms마다 최근 32,768샘플만 FFT해 들어온 샘플의 2.56%만 본다.&lt;br&gt;데이터가 줄어드는 곳은 &quot;합치기&quot; 하나뿐이다. FFT 자체는 줄이지 않는다." style="text;html=1;whiteSpace=wrap;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;fontSize=11;fontColor=#57606A;align=left;" vertex="1" parent="1">
+          <mxGeometry x="35" y="535" width="870" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="gF" value="⑥ PC — 화면만 그린다" style="swimlane;startSize=28;html=1;rounded=1;arcSize=4;fillColor=#EEF1F4;strokeColor=#8C959F;fontSize=13;fontStyle=1;fontColor=#1B1F24;swimlaneFillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="950" y="400" width="400" height="230" as="geometry"/>
+        </mxCell>
+        <mxCell id="f1" value="스펙트럼(평균, 최대 유지), 워터폴, 상태 줄" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#FFFFFF;strokeColor=#8C959F;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="965" y="450" width="370" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="f2" value="IQ는 오지 않는다. 성상도, 눈 그림, 시간 파형은 이 길로 그릴 수 없다.&lt;br&gt;USB 네트워크로도 충분할 것으로 본다(PC → Orin 방향 실측 중앙값 34.53 MB/s. 반대 방향은 재지 않음)." style="text;html=1;whiteSpace=wrap;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;fontSize=11;fontColor=#57606A;align=left;" vertex="1" parent="1">
+          <mxGeometry x="965" y="535" width="370" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="x1" value="RF" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="a1" target="b1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="b1" target="b2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x3" value="204.8 MS/s" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="b2" target="b3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x4" value="102.4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="b3" target="b4">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x5" value="51.2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="b4" target="b5">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x6" value="25.6 MS/s" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="b5" target="c1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="c1" target="c2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x8" value="102.4 MB/s" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="c2" target="c3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x9" value="102.4 MB/s" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="c3" target="d1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x11" value="102.4 MB/s" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="e1" target="e2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="e2" target="e3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x13" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="e3" target="e4">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x14" value="약 0.66 MB/s" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="e4" target="f1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="x10" value="102.4 MB/s (IQ 그대로)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#44546A;strokeWidth=2;fontSize=11;fontColor=#1B1F24;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gD" target="e1">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1275" y="370"/><mxPoint x="110" y="370"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="v1" value="보드 → 젯슨: IQ 102.4 MB/s (50 ms에 5.12 MB)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#F8D7DA;strokeColor=#B4232C;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="660" width="1150" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="v2" value="젯슨 → PC: 0.66 MB/s&lt;br&gt;(50 ms에 약 33 kB)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#D8F0DD;strokeColor=#3F8F4F;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;spacing=6;fontStyle=1;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1180" y="660" width="170" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="v3" value="약 156분의 1. 2채널(채널마다 10 MHz, 12.8 MS/s)일 때도 보드 → 젯슨은 같은 102.4 MB/s다." style="text;html=1;whiteSpace=wrap;fontSize=12;fontColor=#1B1F24;align=center;verticalAlign=middle;fontSize=12;align=left;fontColor=#57606A;" vertex="1" parent="1">
+          <mxGeometry x="20" y="710" width="1330" height="24" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

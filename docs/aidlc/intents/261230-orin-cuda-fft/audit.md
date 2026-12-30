@@ -138,3 +138,21 @@
   - 네 단위의 `construction/<단위>/design.md` 승인. `gpu-fft`는 숫자를 고친 판(`789867a`)이 승인 대상이다
   - 순서 1 `chain-budget`의 3.4를 시작함
 - **결정한 사람**: 사용자
+
+---
+
+## chain-budget의 3.4 구현과 승인 요청
+
+- **시각**: 2026-12-30T18:36+09:00
+- **사건**: 산출물 작성, 검토, 승인 요청
+- **단계**: 3.4 구현 (`chain-budget`)
+- **내용**:
+  - 팀 SDR 저장소 `aa2e848`(읽기만)에서 칩 종류, 기준 클록 40 MHz, 부팅 클록 사슬, 한계 상수, 블록·링 크기, ADI 드라이버의 클록 계산 규칙을 읽음
+  - 받은 문서: DS190 v1.11.1, DS187 v1.21(AMD 문서 사이트), ADI의 웹 문서 셋(Linux 드라이버 AD9361, HDL AXI AD9361, HDL AXI DMAC). `docs/references/datasheets/`에 두고 `.gitignore`에 `*.pdf`, `*.html`을 더함. 목록은 `docs/references/datasheets/README.md`
+  - **받지 못한 문서**: AD9361 데이터시트와 UG-570. 작업용 PC에서 `www.analog.com`이 응답하지 않음(직접 내려받기와 웹 가져오기 도우미 모두 시간 초과). 그래서 AD9361의 값은 ADI 웹 문서와 팀 저장소에 든 ADI 드라이버 소스를 근거로 적고 "데이터시트로 다시 볼 것"으로 표시함. FR-01의 "칩 수치마다 목록의 문서와 쪽"은 **일부만 충족**
+  - 계획과 달라진 것: AXI DMA 제품 안내서(PG021)는 쓰지 않음(팀 보드는 ADI AXI DMAC를 씀). UG585는 웹 문서뿐이고 이번 계산에 쓰지 않음. RTL8211E 데이터시트는 받지 않음(칩 종류는 팀 문서에서)
+  - `docs/chain-budget.md`(아홉 절과 근거 표), `docs/diagrams/signal-chain.drawio`를 씀. [셈] 값은 계산 스크립트(`output/chain-budget/check.py`, 작업용 PC, Python 3.12.10)로 다시 셈해 맞춤. 그림은 XML 형식만 확인(draw.io 화면으로 열어 보지 않음)
+  - 다른 샘플 속도의 ADC·BBPLL(2.56 MS/s → 30.72 MHz 등)은 드라이버 규칙으로 셈한 값이며 보드에서 읽은 값이 아님
+  - `result-reviewer` 검토: 계산은 모두 맞음, 금지 내용 없음, 고칠 곳 15개(CPU 실시간 비율을 [실측]으로 적은 것은 "미리 본 값"으로, USB 34.53 MB/s는 최대가 아니라 중앙값이며 PC → Orin 방향만 잰 것, 샘플 값 범위 ±2048은 가정, 젯슨 GPU와 SPF1은 "설계값, 구현 전", 랜선이 한계의 까닭이라는 것은 이 문서의 풀이 등). 모두 반영함
+  - 실제 7020 보드에서 확인한 값은 없음. Jetson Nano 2GB: Nano 미확인
+- **결정한 사람**: AI 도우미(산출물 작성), 승인은 사용자 대기

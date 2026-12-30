@@ -10,6 +10,10 @@ captures/
 *.deb
 *.whl
 
+# 받아 둔 데이터시트(목록만 커밋. docs/references/datasheets/README.md)
+docs/references/datasheets/*.pdf
+docs/references/datasheets/*.html
+
 # Python
 __pycache__/
 *.py[cod]
