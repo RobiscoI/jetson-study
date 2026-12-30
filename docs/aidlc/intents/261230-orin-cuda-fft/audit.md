@@ -211,3 +211,16 @@
   - Notion 정리 창이 엇갈려 읽힌다고 알려 온 두 곳을 고침: 통과대역의 범위(팀 문서는 ±5 MHz, "아직 모르는 것"은 ±10 MHz로만 적혀 있던 것), 문서를 누가 어디서 받았는지
   - 값은 바뀌지 않음
 - **결정한 사람**: AI 도우미(문구 고침). 승인은 사용자 대기
+
+---
+
+## chain-budget의 3.4 승인, spec-link 앞부분의 3.4 시작
+
+- **시각**: 2026-12-30T22:47+09:00
+- **사건**: 승인, 단계 시작
+- **단계**: 3.4 구현 (`chain-budget`, `spec-link` 앞부분)
+- **내용**:
+  - 사용자: "승인, 다음 단계 진행해줘"(대화에서 직접, 22:4x). AI 도우미가 물은 것은 "1번 속도 계산 문서(`chain-budget`)를 승인하시겠습니까? "승인"이라고 답해 주시면 바로 2번을 PC에서 시작합니다"였다
+  - 순서 1 `chain-budget`의 3.4 승인. 대상은 커밋 `1c5c981`의 `docs/chain-budget.md`, `docs/references/datasheets/README.md`, `docs/diagrams/signal-chain.drawio`
+  - 순서 2 `spec-link` 앞부분의 3.4를 시작함. 계획은 `construction/spec-link/design.md`(3.3은 18:08에 승인됨)이고, 시험을 먼저 쓴다
+- **결정한 사람**: 사용자
