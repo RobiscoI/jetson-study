@@ -36,8 +36,8 @@ def temperatures():
     for name in sorted(os.listdir(base)):
         try:
             out.append(read_int(os.path.join(base, name, "temp")) / 1000.0)
-        except (IOError, OSError, ValueError):
-            pass                                # 꺼져 있는 센서는 읽히지 않는다
+        except (IOError, OSError, ValueError, TypeError):
+            pass                                # 꺼져 있는 센서는 읽히지 않는다(EAGAIN. 파이썬은 TypeError를 낸다)
     return out
 
 
@@ -123,17 +123,19 @@ def table(folder):
     for row in sweep + cpu + minute:
         assert row["frames_done"] == row["frames_expected"] and row["samples_unused"] == 0, row
         assert abs(row["peak_hz"] - 1.6e6) < 1 and abs(row["peak_dbfs"] + 6.02) < 0.05, row
-    print("## 실시간 비율(바퀴 3번의 가장 작은 값–가장 큰 값)\n")
-    print("| FFT, 겹침 | 넣는 방식 | 읽는 방식 | 중앙값 | 95번째 | 최댓값 | sg_push 중앙값 µs | sg_take 중앙값 µs | GPU MHz(중앙값) |")
-    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    print("## 실시간 비율(준비 바퀴를 뺀 {}번의 가장 작은 값–가장 큰 값)\n".format(max(r["round"] for r in sweep)))
+    print("| FFT, 겹침 | 넣는 방식 | 읽는 방식 | 중앙값 | 95번째 | 최댓값 | 꺼낸 블록만 95번째 | 전체 | sg_push 중앙값 µs | sg_take 중앙값 µs | GPU MHz(중앙값) |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for nfft in SIZES:
         for overlap in OVERLAPS:
             for paced in (True, False):
                 for mode in ("mapped", "copy"):
                     rows = [r for r in sweep if (r["nfft"], r["overlap"], r["paced"], r["input_mode"]) == (nfft, overlap, paced, mode)]
-                    print("| {}점 {} % | {} | {} | {} | {} | {} | {} | {} | {} |".format(
+                    total = ["{:.3f}".format(r["ratio_total"]) for r in rows]
+                    print("| {}점 {} % | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
                         nfft, overlap, "실제 간격" if paced else "쉬지 않고", "바로 읽기" if mode == "mapped" else "복사",
                         spread(rows, "ratio", "median"), spread(rows, "ratio", "p95"), spread(rows, "ratio", "max"),
+                        spread(rows, "ratio_with_take", "p95"), min(total) if min(total) == max(total) else min(total) + "–" + max(total),
                         spread(rows, "push_us", "median", "{:.0f}"), spread(rows, "take_us", "median", "{:.0f}"),
                         "/".join(str(r["gpu_mhz"][1]) for r in rows)))
     print("\n## CPU(numpy)\n\n| FFT, 겹침 | 중앙값 | 95번째 | 최댓값 |\n| --- | --- | --- | --- |")
@@ -144,7 +146,7 @@ def table(folder):
     print("\n## 60초\n")
     for r in minute:
         print(json.dumps({k: r[k] for k in ("started", "elapsed_s", "samples_in", "frames_done", "frames_expected", "samples_unused",
-                                            "ratio", "push_us", "take_us", "gpu_mhz", "hottest_c", "rss_peak_kb",
+                                            "ratio", "ratio_with_take", "ratio_total", "skipped_max_us", "push_us", "take_us", "gpu_mhz", "cpu0_mhz", "hottest_c", "rss_peak_kb",
                                             "available_before_mb", "available_least_mb", "available_after_mb")}))
     every = sweep + minute
     print("\n가장 높은 온도 {:.1f} °C, GPU 프로그램의 RSS 최댓값 {:.0f} MB, 실행 중 줄어든 available의 최댓값 {} MB".format(
