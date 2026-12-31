@@ -104,8 +104,10 @@ class CounterTest(unittest.TestCase):
             now = 1.0 + 0.05 * step
             while arrivals and arrivals[0] <= now:
                 self.counter.add(parsed(status(seq=20, samples_in=2560000))[0], arrivals.pop(0))
-            self.counter.rates(now)
+            rates = self.counter.rates(now)
             seen.append(self.counter.stalled)
+            if self.counter.stalled:
+                self.assertEqual(rates["samples_per_s"], 0.0)    # 멈추기 전의 속도를 적지 않는다
         self.assertEqual(seen, sorted(seen))                 # 한 번 멈춤이 되면 그대로다
         self.assertLess(seen.index(True) * 0.05, 1.2)        # 첫 상태 메시지에서 안다
         self.counter.add(header(seq=20, samples_in=2688000), 12.0)
@@ -158,7 +160,7 @@ class CounterTest(unittest.TestCase):
             self.counter.add(parsed(status(seq=k + 1, samples_in=3840000 * k + 4500000))[0], at + 1.0)
         rates = self.counter.rates(11.5)
         self.assertAlmostEqual(rates["results_per_s"], 1 / 1.5, places=6)
-        self.assertGreater(rates["samples_per_s"], 0.0)
+        self.assertAlmostEqual(rates["samples_per_s"], 2560000.0, places=3)     # 결과끼리 견준 값
         self.assertEqual(self.counter.restarts, 0)
 
 
@@ -273,6 +275,19 @@ class LinkTest(unittest.TestCase):
         wait_for(lambda: item.stats()["state"] != link.CONNECTING, what="접속 실패")
         self.assertEqual(item.stats()["state"], link.LOST)
         self.assertIn("주소", item.stats()["detail"])
+
+    def test_rates_start_over_after_reconnecting(self):
+        item = self.connect(retry_s=0.05)
+        self.jetson.accept()
+        for k in range(3):
+            self.jetson.send(result(seq=k, samples_in=128000 * k))
+            time.sleep(0.02)
+        wait_for(lambda: item.stats()["results_per_s"], what="초당 값")
+        self.jetson.hang_up()
+        self.jetson.accept()
+        self.jetson.send(result(seq=3, samples_in=128000 * 3))
+        wait_for(lambda: item.stats()["results"] == 4, what="다시 접속한 뒤의 결과")
+        self.assertIsNone(item.stats()["results_per_s"])     # 끊겨 있던 시간이 초당 값에 들지 않는다
 
     def test_format_error_reconnects(self):
         item = self.connect(retry_s=0.05)

@@ -89,6 +89,11 @@ class RecordTest(unittest.TestCase):
         values = stream(3)
         record.add(*fakes.parsed(result(seq=3, **dict(values, first_sample=values["first_sample"] + 4096))), 100.0)
         self.assertIsNone(record.summary(101.0)["frames_match"])
+        # 계산이 밀려 버린 샘플은 번호가 어긋나지 않아도 프레임 수가 모자란다
+        for name in ("samples_dropped", "samples_lost"):
+            record = cli.Record(0.0)
+            self.feed(record, 5, **{name: 64})
+            self.assertIsNone(record.summary(101.0)["frames_match"])
 
     def test_without_a_limit_the_window_ends_now(self):
         record = cli.Record(0.0)

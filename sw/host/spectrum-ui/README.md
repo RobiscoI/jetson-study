@@ -105,7 +105,7 @@ python -m unittest discover -s sw/host/spectrum-ui/tests -v
 python sw/host/spectrum-ui/tests/e2e_ui.py --seconds 20 --runs 4
 ```
 
-- 첫 줄은 13초쯤 걸리고 마지막에 `OK`가 나옵니다. 창은 모니터에 띄우지 않고 시험합니다.
+- 첫 줄은 17초쯤 걸리고 마지막에 `OK`가 나옵니다. 창은 모니터에 띄우지 않고 시험합니다.
 - 둘째 줄은 모의 보드, 보내는 프로그램, 이 프로그램을 이어 초당 장 수와 데이터량을 재고, 봉우리를 젯슨 표시기의 값과 견줍니다.
 
 | 파일 | 역할 |
