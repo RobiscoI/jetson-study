@@ -59,7 +59,7 @@ SPECREF {"frames_done": ..., "samples_dropped": 0, "samples_lost": 0, ...}
 
 보드가 아직 없으면 `SPEC_BOARD_LOST TimeoutError: timed out` 같은 줄이 나옵니다. 보드를 띄우면 스스로 이어집니다.
 
-받아서 그리는 PC 화면은 다음 단위(`pc-ui`)에서 만듭니다. 그 전에는 위 `e2e_check.py`가 PC 자리를 대신합니다.
+받아서 그리는 PC 화면은 [`sw/host/spectrum-ui`](../../host/spectrum-ui/README.md)입니다: `sw\host\spectrum-ui\run_specui.cmd --host 127.0.0.1`
 
 ## 자주 쓰는 옵션
 
