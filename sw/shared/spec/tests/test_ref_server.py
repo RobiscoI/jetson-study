@@ -11,6 +11,7 @@ import io
 import json
 import os
 import queue
+import signal
 import socket
 import subprocess
 import sys
@@ -490,6 +491,7 @@ class TestBoardSide(Case):
         board.go.set()
         wait_for(lambda: server.frames.samples_in + receiver.samples_dropped == 10 * 65536, "밀린 블록을 모두 처리함")
         dropped = receiver.samples_dropped
+        self.assertEqual(server.summary()["queue_max"], 1)
         self.assertGreaterEqual(dropped, 8 * 65536)          # 남은 것은 계산하던 하나와 대기열의 하나뿐이다
         resume.set()
         wait_for(lambda: receiver.samples_in == 11 * 65536, "마지막 블록을 받음")
@@ -597,6 +599,26 @@ class TestEnding(Case):
         self.assertEqual(server.exit_code, 1)
         self.assertEqual([(h.frames, h.state) for h in headers], [(18, specframe.STATE_LOST)])   # (10000 - 1024) / 512 = 17.5
 
+    def test_closed_terminal(self):
+        """상태를 적을 곳이 사라져도(SSH가 끊김) 계속 받고, 끝낼 때 STOP을 보낸 뒤 정상으로 끝낸다."""
+        class Closed(object):
+            def write(self, _text):
+                raise OSError(5, "Input/output error")
+
+            def flush(self):
+                pass
+        board = self.board(FwBoard())
+        server = ref_server.SpectrumServer(ref_server.parse_args(["--board-port", str(board.port), "--pc-port", "0"]),
+                                           err=Closed())
+        server.start()
+        self.addCleanup(server.join, 10.0)
+        self.addCleanup(server.stop)
+        wait_for(lambda: server.receiver.samples_in > 0, "블록을 받음")
+        server.stop()
+        server.join(10.0)
+        self.assertEqual(server.exit_code, 0)
+        self.assertEqual(board.summary()["end"], "stop")
+
     def test_no_samples_at_all(self):
         """한 번도 받지 못하고 끝내면 3."""
         probe = listen()
@@ -631,6 +653,69 @@ class TestCommandLine(Case):
         self.assertGreaterEqual(summary["elapsed_s"], 1.5)
         self.assertGreater(summary["cpu_s"], 0.0)
 
+    def test_status_lines(self):
+        """--status-s를 주면 그 간격마다 지금 상태를 한 줄로 적는다. 주지 않으면 적지 않는다."""
+        server = self.server(self.board(FwBoard()).port, "--status-s", "0.5")
+        self.pc(server).results(35)                          # 1.75초
+        lines = [line for line in server._err.getvalue().splitlines() if line.startswith("SPEC_STATUS ")]
+        self.assertTrue(2 <= len(lines) <= 4, lines)
+        got = dict(item.split("=", 1) for item in lines[-1].split()[1:])
+        self.assertEqual((got["state"], got["pc"], got["lost"], got["dropped"], got["seq_errors"], got["results_dropped"]),
+                         ("receiving", "yes", "0", "0", "0", "0"), got)
+        self.assertAlmostEqual(float(got["rx_msps"]), 2.56, delta=0.4)       # 블록이 25.6 ms마다 와서 0.5초에 한 개쯤 어긋남
+        self.assertAlmostEqual(float(got["frames_per_s"]), 1250, delta=200)
+        self.assertAlmostEqual(float(got["results_per_s"]), 20, delta=4.1)
+        self.assertTrue(20 < float(got["late_ms_max"]) < 1000, got)
+        self.assertRegex(got["queue_max"], r"^[1-9]\d*/64$")
+        quiet = self.server(self.board(FwBoard()).port)
+        self.pc(quiet).results(5)
+        self.assertNotIn("SPEC_STATUS", quiet._err.getvalue())
+
+    @unittest.skipIf(sys.platform == "win32", "Windows에는 이 신호가 없음")
+    def test_signals_stop_the_board(self):
+        """SIGTERM이나 SIGHUP(SSH가 끊김)에도 STOP을 보내고 요약을 낸 뒤 0으로 끝낸다. nohup으로 띄웠으면 SIGHUP은 무시한다."""
+        for number, ignored in ((signal.SIGTERM, False), (signal.SIGHUP, False), (signal.SIGHUP, True)):
+            board = self.board(FwBoard())
+            process = subprocess.Popen(
+                [sys.executable, os.path.join(SPEC_DIR, "ref_server.py"), "--board-port", str(board.port), "--pc-port", "0"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                preexec_fn=(lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)) if ignored else None)
+            self.addCleanup(finish, process)
+            pc = Pc(int(process.stderr.readline().decode("utf-8").split("port=")[1].split()[0]))
+            self.addCleanup(pc.close)
+            pc.results(2)
+            process.send_signal(number)
+            if ignored:
+                pc.results(20)                               # 1초 넘게 계속 돈다
+                process.send_signal(signal.SIGTERM)
+            out, _err = process.communicate(timeout=10.0)
+            self.assertEqual(process.returncode, 0)
+            self.assertIn("SPECREF {", out.decode("utf-8"))
+            self.assertEqual(board.summary()["end"], "stop")
+
+    @unittest.skipIf(sys.platform == "win32", "Windows에는 pty가 없음")
+    def test_terminal_hangs_up(self):
+        """프로그램이 붙어 있던 터미널이 사라지면(ssh -t가 끊김) STOP을 보내고 0으로 끝낸다. 요약을 적을 곳은 없다."""
+        import fcntl
+        import termios
+        board = self.board(FwBoard())
+        master, slave = os.openpty()
+
+        def own_terminal():
+            os.setsid()
+            fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        process = subprocess.Popen(
+            [sys.executable, os.path.join(SPEC_DIR, "ref_server.py"), "--board-port", str(board.port), "--pc-port", "0",
+             "--status-s", "0.2"], stdin=slave, stdout=slave, stderr=slave, preexec_fn=own_terminal)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        os.close(slave)
+        seen = b""
+        while b"SPEC_STATUS" not in seen:
+            seen += os.read(master, 4096)
+        os.close(master)
+        self.assertEqual(process.wait(timeout=10.0), 0)
+        self.assertEqual(board.summary()["end"], "stop")
+
     def test_bandwidth_follows_the_sample_rate(self):
         """--bw를 주지 않으면 팀 기준(샘플률 = 1.28 x 대역폭)대로 정한다."""
         self.assertEqual(ref_server.parse_args([]).bw, 2000000)
@@ -639,7 +724,8 @@ class TestCommandLine(Case):
 
     def test_bad_options(self):
         for options in (["--channel", "2"], ["--nfft", "1000"], ["--overlap", "30"], ["--period-ms", "0"],
-                        ["--full-scale", "0"], ["--queue-blocks", "0"], ["--gain-db", "40000"]):
+                        ["--full-scale", "0"], ["--queue-blocks", "0"], ["--gain-db", "40000"], ["--compute", "tpu"],
+                        ["--status-s", "-1"]):
             with self.assertRaises(SystemExit, msg=options):
                 stderr, sys.stderr = sys.stderr, io.StringIO()
                 try:

@@ -30,7 +30,7 @@ int16 IQ 블록 ─sg_push─► [꼬리 | 새 샘플] ─► 창 곱하기 ─�
 `<대상>`은 SSH 설정에 있는 젯슨의 별칭입니다. PC의 저장소 최상위에서, Git Bash로 실행합니다.
 
 ```bash
-tar -cf - sw/jetson/spec-gpu sw/shared/spec sw/shared/test-vectors | ssh <대상> 'mkdir -p ~/jetson-study && tar -xmf - -C ~/jetson-study'
+tar -cf - sw/jetson/spec-gpu sw/shared/spec sw/shared/sdrp sw/shared/test-vectors | ssh <대상> 'mkdir -p ~/jetson-study && tar -xmf - -C ~/jetson-study'
 ssh <대상> 'bash ~/jetson-study/sw/jetson/spec-gpu/build.sh'
 ```
 

@@ -6,6 +6,7 @@
 실제 보드도, 기기 사이의 랜선도 아니다. 단위 시험이 아니라서 unittest가 고르지 않는다(이름이 test_로 시작하지 않음).
 
   python sw/shared/spec/tests/e2e_check.py --seconds 20 --runs 4 --output output/spec-link/e2e.json
+  python3 sw/shared/spec/tests/e2e_check.py --compute gpu --fs 25600000 --seconds 60 --runs 4      # 젯슨
 
 한 번마다 "E2E n/N PASS|FAIL ..." 한 줄을 내고, 첫 번째(준비 실행)를 뺀 값을 끝에 모아 적는다. 모두 통과하면 0, 아니면 1.
 """
@@ -22,6 +23,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPEC_DIR = os.path.abspath(os.path.join(HERE, ".."))
+GPU_DIR = os.path.abspath(os.path.join(SPEC_DIR, "..", "..", "jetson", "spec-gpu"))
 FW_BOARD = os.path.join(SPEC_DIR, "..", "sdrp", "fw_board.py")
 sys.path.insert(0, SPEC_DIR)
 import specframe  # noqa: E402
@@ -47,6 +49,15 @@ def summary_of(process, word):
     return json.loads(out.split(word + " ", 1)[1].splitlines()[0])
 
 
+def kilobytes(path, name):
+    """/proc의 표에서 name의 값(kB). 그런 파일이 없으면(Windows) None."""
+    try:
+        with open(path) as f:
+            return next(int(line.split()[1]) for line in f if line.startswith(name + ":"))
+    except (OSError, StopIteration):
+        return None
+
+
 def stats(values, digits=3):
     """중앙값, 95번째 백분위수, 최댓값."""
     return {"median": round(float(np.median(values)), digits),
@@ -54,10 +65,12 @@ def stats(values, digits=3):
 
 
 def run_once(args):
+    available = [kilobytes("/proc/meminfo", "MemAvailable")]      # 앞의 것이 프로그램들을 띄우기 전
+    peak_memory = None
     board = spawn(FW_BOARD, "--bind", LOOPBACK, "--port", "0", "--once")
     server = spawn(os.path.join(SPEC_DIR, "ref_server.py"), "--board-port", port_of(board, "ICD_LISTEN"),
-                   "--pc-port", "0", "--fc", str(args.fc), "--fs", str(args.fs), "--nfft", str(args.nfft),
-                   "--overlap", str(args.overlap), "--period-ms", str(args.period_ms),
+                   "--pc-port", "0", "--compute", args.compute, "--fc", str(args.fc), "--fs", str(args.fs), "--nfft", str(args.nfft),
+                   "--overlap", str(args.overlap), "--period-ms", str(args.period_ms), "--pkt-samples", str(args.pkt_samples),
                    "--duration", str(args.seconds + 2.0))
     sock = socket.create_connection((LOOPBACK, int(port_of(server, "SPEC_LISTEN"))), 5.0)
     parser, got = specframe.Parser(), []              # got: (받은 시각, Header, 봉우리 칸 둘, 봉우리 크기 둘)
@@ -71,6 +84,9 @@ def run_once(args):
                 if header.n_traces:
                     bins = (int(np.argmax(avg)), int(np.argmax(peak)))
                     got.append((now, header, bins, (float(avg[bins[0]]), float(peak[bins[1]]))))
+                    if len(got) % 20 == 0:
+                        available.append(kilobytes("/proc/meminfo", "MemAvailable"))
+                        peak_memory = kilobytes("/proc/{}/status".format(server.pid), "VmHWM") or peak_memory
     finally:
         sock.close()
     sent = summary_of(server, "SPECREF")
@@ -91,6 +107,8 @@ def run_once(args):
         "peak_hz": args.fc + (got[0][2][0] - args.nfft // 2) * args.fs / float(args.nfft),
         "peak_dbfs": [round(min(levels), 4), round(max(levels), 4)],
         "server": sent, "server_exit": server.returncode,
+        "server_cpu_cores": round(sent["cpu_s"] / sent["elapsed_s"], 3), "server_peak_rss_kb": peak_memory,
+        "available_kb": {"before": available[0], "min": None if available[0] is None else min(available)},
         "board_max_backlog_bytes": from_board["max_backlog_bytes"], "board_end": from_board["end"],
     }
     checks = {
@@ -107,6 +125,7 @@ def run_once(args):
         "봉우리가 +fs/16, -6.02 dBFS (± 0.05 dB)":
             all(m[2] == (want_bin, want_bin) for m in got) and max(abs(v - TONE_DBFS) for v in levels) <= 0.05,
         "끝낼 때 STOP을 보내고 0으로 끝남": from_board["end"] == "stop" and server.returncode == 0,
+        "요청한 장치로 계산함": all(bool(h.flags & specframe.FLAG_GPU) == (args.compute == "gpu") for h in headers),
     }
     if args.nfft <= 4096:
         checks["1 MB/s 미만"] = result["bytes_per_s"] < 1e6
@@ -120,7 +139,7 @@ def source_version():
     def git(*command):
         return subprocess.check_output(("git", "-C", HERE) + command, stderr=subprocess.DEVNULL).decode("utf-8").strip()
     try:
-        dirty = git("status", "--porcelain", "--", os.path.join(SPEC_DIR), os.path.dirname(os.path.abspath(FW_BOARD)))
+        dirty = git("status", "--porcelain", "--", SPEC_DIR, GPU_DIR, os.path.dirname(os.path.abspath(FW_BOARD)))
         return git("rev-parse", "--short", "HEAD") + ("+수정됨" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
         return "모름"
@@ -128,25 +147,30 @@ def source_version():
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--compute", default="cpu", choices=("cpu", "gpu"), help="ref_server.py의 --compute")
     p.add_argument("--fc", type=int, default=2437000000)
     p.add_argument("--fs", type=int, default=2560000)
     p.add_argument("--nfft", type=int, default=4096)
     p.add_argument("--overlap", type=int, default=50)
     p.add_argument("--period-ms", type=float, default=50.0)
+    p.add_argument("--pkt-samples", type=int, default=65536, help="DATA 하나의 샘플 수")
     p.add_argument("--seconds", type=float, default=20.0)
     p.add_argument("--runs", type=int, default=4, help="첫 번째는 준비 실행이라 모은 값에서 뺀다")
     p.add_argument("--output", default="", help="JSON을 저장할 파일")
+    p.add_argument("--commit", default="", help="소스의 커밋. git 저장소가 없는 젯슨에서 적어 준다")
     args = p.parse_args(argv)
-    record = {"command": vars(args), "commit": source_version(), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    record = {"command": vars(args), "commit": args.commit or source_version(), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
               "python": platform.python_version(), "numpy": np.__version__, "system": platform.platform(),
               "machine": platform.machine(), "input": "fw_board.py 합성 톤, 한 기기 안(127.0.0.1)", "runs": []}
     for index in range(args.runs):
         result = run_once(args)
         record["runs"].append(result)
-        print("E2E {}/{} {} {:.2f}장/s {:.3f} MB/s 간격 {}ms 늦음 {}ms 봉우리 {:.3f} MHz {} dBFS 보드에 밀린 양 {:.2f} MB{}".format(
+        print("E2E {}/{} {} {:.2f}장/s {:.3f} MB/s 간격 {}ms 늦음 {}ms 봉우리 {:.3f} MHz {} dBFS 보드에 밀린 양 {:.2f} MB "
+              "대기열 {}/{} CPU 코어 {:.2f}개{}".format(
             index + 1, args.runs, "FAIL" if result["failed"] else "PASS", result["results_per_s"],
             result["bytes_per_s"] / 1e6, result["interval_ms"], result["lateness_ms"], result["peak_hz"] / 1e6,
-            result["peak_dbfs"], result["board_max_backlog_bytes"] / 1e6,
+            result["peak_dbfs"], result["board_max_backlog_bytes"] / 1e6, result["server"]["queue_max"],
+            result["server"]["queue_blocks"], result["server_cpu_cores"],
             " 실패: " + "; ".join(result["failed"]) if result["failed"] else ""))
         sys.stdout.flush()
     if args.output:

@@ -1,9 +1,10 @@
-"""시험용 보내는 프로그램: 보드에서 IQ를 받아 모든 프레임을 FFT하고, 합친 결과를 PC로 보낸다.
+"""보내는 프로그램: 보드에서 IQ를 받아 모든 프레임을 FFT하고, 합친 결과를 PC로 보낸다.
 
   보드 --ICD v1.0(TCP 5000)--> [받는 스레드] --대기열--> [계산하고 보내는 스레드] --SPF1(TCP 5300)--> PC
 
-계산은 기준 구현(allframes.py, numpy)이다. 낮은 샘플률(2.56, 5.12 MS/s)에서 끝에서 끝까지 잇는 데 쓰고, 나중에
-만들 젯슨 실행 파일(C++, GPU)의 결과를 견주는 기준이 된다. 25.6 MS/s를 따라가는 것은 목표가 아니다.
+계산은 둘 가운데 고른다.
+  --compute cpu(기본)  기준 구현(allframes.py, numpy). 어디서나 돌지만 낮은 샘플률(2.56, 5.12 MS/s)에서 쓴다.
+  --compute gpu        젯슨의 GPU 라이브러리(sw/jetson/spec-gpu). 25.6 MS/s에서 쓴다. 먼저 빌드해야 한다.
 
   python ref_server.py --board-host 127.0.0.1 --fs 2560000 --nfft 4096 --overlap 50
 
@@ -12,8 +13,10 @@
 - PC가 없거나 느리면 그 결과를 버리고 센다(results_dropped). PC는 언제든 끊고 다시 접속해도 된다.
 - 보드가 끊기면 2초 뒤 다시 접속한다. 보드가 스스로 전송을 끝냈거나 설정을 거절했으면 끝낸다.
 - 상태가 바뀔 때마다 표준 오류에 "SPEC_..." 한 줄, 끝날 때 표준 출력에 "SPECREF {...}"(JSON) 한 줄을 낸다.
+  --status-s를 주면 그 간격마다 지금 상태를 "SPEC_STATUS ..." 한 줄로 적는다.
+- Ctrl+C, SIGTERM, SIGHUP(SSH가 끊김)이면 보드에 STOP을 보내고 받아 둔 것까지 계산한 뒤 끝낸다.
 
-끝나는 값: 0 정상, 1 이 프로그램의 오류(포트를 열지 못함도 1), 2 보드가 CONFIG나 START를 거절함(틀린 옵션도 2),
+끝나는 값: 0 정상, 1 이 프로그램의 오류(포트를 열지 못함, GPU를 쓰지 못함도 1), 2 보드가 CONFIG나 START를 거절함(틀린 옵션도 2),
 3 샘플을 하나도 받지 못함, 4 보드가 장애로 끝냄(ACK(STOP)의 status가 0이 아님).
 Python 3.6 문법과 표준 라이브러리, numpy, sw/shared/sdrp/sdrp.py만 쓴다. 젯슨과 PC에서 같은 파일을 쓴다.
 """
@@ -23,6 +26,7 @@ import json
 import os
 import queue
 import select
+import signal
 import socket
 import struct
 import sys
@@ -31,10 +35,15 @@ import time
 
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sdrp"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+GPU_DIR = os.path.join(HERE, "..", "..", "jetson", "spec-gpu", "python")
+sys.path.insert(0, os.path.join(HERE, "..", "sdrp"))
 import allframes  # noqa: E402
 import sdrp  # noqa: E402
 import specframe  # noqa: E402
+
+STATE_NAME = {specframe.STATE_CONNECTING: "connecting", specframe.STATE_RECEIVING: "receiving",
+              specframe.STATE_LOST: "lost"}
 
 Block = collections.namedtuple("Block", "first_sample iq t_arrival samples_in samples_lost samples_dropped")
 Block.__doc__ = """대기열에 넣는 블록 하나.
@@ -81,6 +90,9 @@ class BoardReceiver(object):
 
     def running(self):
         return self._thread.is_alive()
+
+    def join(self, timeout=None):
+        self._thread.join(timeout)
 
     def _run(self):
         code, told = 0, None
@@ -218,6 +230,9 @@ class ResultLink(object):
         self._conn = None
         self._rest = memoryview(b"")            # 앞 메시지에서 아직 못 보낸 나머지
 
+    def connected(self):
+        return self._conn is not None
+
     def poll(self):
         """새 접속을 받고, PC가 끊었는지 보고, 남은 조각을 이어 보낸다. 되풀이해서 부른다."""
         while True:
@@ -285,25 +300,30 @@ class SpectrumServer(object):
         self.args = args
         self._err = err if err is not None else sys.stderr
         self.hop = allframes.hop_for(args.nfft, args.overlap)
-        self.frames = allframes.AllFrames(args.nfft, self.hop, args.full_scale)
+        self.frames = make_frames(args, self.hop)       # 포트를 열기 전에 GPU 준비를 끝낸다
         self.blocks = queue.Queue(args.queue_blocks)
         self.receiver = BoardReceiver(args, self.blocks, self._log)
         self.link = ResultLink(args.pc_bind, args.pc_port, self._log)
         self.port = self.link.address[1]
         self.results = 0                        # 만든 결과 수. 다음 결과의 순번이기도 하다
         self.results_dropped = 0                # 그중 PC로 보내지 못하고 버린 수
+        self.queue_max = 0                      # 계산을 기다린 블록이 가장 많았을 때의 수
         self.exit_code = 1                      # 계산 스레드가 오류로 죽으면 이 값이 남는다
         self._period = max(1, int(round(args.fs * args.period_ms / 1000.0)))      # 결과 하나에 넣을 샘플 수
         self._room = self._period               # 이번 결과에 더 넣을 샘플 수
         self._arrivals = collections.deque()    # (블록의 끝 샘플 번호, 도착한 시각). 늦음을 셈하는 데 쓴다
         self._counts = (0, 0, 0)                # 마지막으로 계산에 넣은 샘플까지의 누적(받음, 빠짐, 버림)
-        self._begin = self._last_message = 0.0
+        self._begin = self._last_message = self._cpu_begin = 0.0
+        self._mark = (0.0, 0, 0, 0)             # 앞 상태 줄을 적은 시각과 그때의 샘플, 프레임, 결과 수
+        self._queue_top, self._late_top = 0, None       # 앞 상태 줄 뒤로 가장 큰 대기열과 늦음(초)
         self._thread = threading.Thread(target=self._run, name="compute")
         self._thread.daemon = True
 
     def start(self):
         self._log("SPEC_LISTEN ip={} port={} format=SPF1".format(*self.link.address[:2]))
         self._begin = self._last_message = time.perf_counter()
+        self._cpu_begin = time.process_time()
+        self._mark = (self._begin, 0, 0, 0)
         self.receiver.start()
         self._thread.start()
 
@@ -319,18 +339,22 @@ class SpectrumServer(object):
 
     def summary(self):
         receiver = self.receiver
-        return {"fc_hz": self.args.fc, "fs_hz": self.args.fs, "nfft": self.args.nfft, "hop": self.hop,
+        return {"compute": self.args.compute, "queue_max": self.queue_max, "queue_blocks": self.args.queue_blocks,
+                "fc_hz": self.args.fc, "fs_hz": self.args.fs, "nfft": self.args.nfft, "hop": self.hop,
                 "period_samples": self._period, "streams": receiver.streams, "seq_errors": receiver.seq_errors,
                 "samples_in": receiver.samples_in, "samples_lost": receiver.samples_lost,
                 "samples_dropped": receiver.samples_dropped, "samples_unused": self.frames.samples_unused,
                 "frames_done": self.frames.frames_done, "results": self.results,
                 "results_dropped": self.results_dropped,
                 "elapsed_s": round(time.perf_counter() - self._begin, 3),
-                "cpu_s": round(time.process_time(), 3)}               # 이 프로세스가 쓴 CPU 시간(모든 스레드)
+                "cpu_s": round(time.process_time() - self._cpu_begin, 3)}       # start 뒤로 쓴 CPU 시간(모든 스레드)
 
     def _log(self, text):
-        print(text, file=self._err)
-        self._err.flush()
+        try:
+            print(text, file=self._err)
+            self._err.flush()
+        except OSError:
+            pass                                 # 터미널이 사라졌다(SSH가 끊김). 적지 못해도 받기와 STOP은 계속한다
 
     def _run(self):
         try:
@@ -340,6 +364,7 @@ class SpectrumServer(object):
                 # 보고도 대기열이 비어 있으면, 그 전송의 블록을 정말 다 꺼낸 것이다.
                 ended = not self.receiver.running()
                 receiving = self.receiver.state == specframe.STATE_RECEIVING
+                waiting = self.blocks.qsize()            # 꺼내는 것은 이 스레드뿐이라 꺼내기 바로 앞이 가장 많다
                 try:
                     block = self.blocks.get(timeout=self.POLL_S)
                 except queue.Empty:
@@ -348,13 +373,22 @@ class SpectrumServer(object):
                     if ended:
                         break
                 else:
+                    self._queue_top = max(self._queue_top, waiting, 1)
+                    self.queue_max = max(self.queue_max, self._queue_top)
                     self._compute(block)
-                if time.perf_counter() - self._last_message >= self.STATUS_S:
+                now = time.perf_counter()
+                if now - self._last_message >= self.STATUS_S:
                     self._send_status()
+                if 0 < self.args.status_s <= now - self._mark[0]:
+                    self._log_status(now)
             self.exit_code = self.receiver.end_code or (0 if self.receiver.samples_in else 3)
         finally:
             self.receiver.stop()
             self.link.close()
+            # 계산이 오류로 죽었을 때, 보드에 STOP을 보내기 전에 프로그램이 끝나지 않게 기다린다.
+            self.receiver.join(self.receiver.STOP_S + 2.0)
+            if self.args.compute == "gpu":
+                self.frames.close()
 
     def _compute(self, block):
         """블록을 계산에 넣는다. 결과 하나의 분량이 차면 블록 가운데에서라도 잘라 내보낸다."""
@@ -382,6 +416,7 @@ class SpectrumServer(object):
         while self._arrivals[0][0] <= result.first_sample:
             self._arrivals.popleft()                     # 이제 맨 앞이 이 결과의 첫 샘플이 든 블록이다
         lateness_s = time.perf_counter() - self._arrivals[0][1]
+        self._late_top = max(self._late_top or 0.0, lateness_s)
         sent = self.link.send(self._message(
             self._counts, result.avg, result.peak, frames=result.frames, first_sample=result.first_sample,
             flags=specframe.FLAG_AFTER_GAP if result.after_gap else 0,
@@ -396,6 +431,20 @@ class SpectrumServer(object):
         self.link.send(self._message((receiver.samples_in, receiver.samples_lost, receiver.samples_dropped)))
         self._last_message = time.perf_counter()
 
+    def _log_status(self, now):
+        """앞 상태 줄 뒤로의 속도와 지금까지의 누적을 한 줄로 적는다."""
+        receiver, (then, samples, frames, results) = self.receiver, self._mark
+        self._mark = (now, receiver.samples_in, self.frames.frames_done, self.results)
+        self._log("SPEC_STATUS state={} pc={} rx_msps={:.2f} frames_per_s={:.0f} results_per_s={:.1f} late_ms_max={} "
+                  "queue_max={}/{} lost={} dropped={} seq_errors={} results_dropped={}".format(
+                      STATE_NAME[receiver.state], "yes" if self.link.connected() else "no",
+                      (self._mark[1] - samples) / (now - then) / 1e6, (self._mark[2] - frames) / (now - then),
+                      (self._mark[3] - results) / (now - then),
+                      "-" if self._late_top is None else "{:.1f}".format(1000.0 * self._late_top),
+                      self._queue_top, self.args.queue_blocks, receiver.samples_lost, receiver.samples_dropped,
+                      receiver.seq_errors, self.results_dropped))
+        self._queue_top, self._late_top = 0, None
+
     def _message(self, counts, avg=None, peak=None, frames=0, first_sample=0, flags=0, lateness_us=0):
         args = self.args
         return specframe.pack(
@@ -403,7 +452,27 @@ class SpectrumServer(object):
             frames=frames, first_sample=first_sample, samples_in=counts[0], frames_done=self.frames.frames_done,
             samples_lost=counts[1], samples_dropped=counts[2], results_dropped=self.results_dropped & 0xFFFFFFFF,
             lateness_us=lateness_us, full_scale=args.full_scale, channel=args.channel - 1, state=self.receiver.state,
-            flags=flags, t_send_ns=int(time.time() * 1e9))
+            flags=flags | (specframe.FLAG_GPU if args.compute == "gpu" else 0), t_send_ns=int(time.time() * 1e9))
+
+
+class ComputeError(Exception):
+    """계산할 장치를 쓸 수 없다."""
+
+
+def make_frames(args, hop):
+    """--compute에 맞는 계산. -> AllFrames 또는 같은 함수를 가진 GpuFrames."""
+    if args.compute == "cpu":
+        return allframes.AllFrames(args.nfft, hop, args.full_scale)
+    if GPU_DIR not in sys.path:
+        sys.path.insert(0, GPU_DIR)
+    try:
+        import gpuframes
+    except ImportError as error:
+        raise ComputeError("{}: {}".format(os.path.normpath(GPU_DIR), error))
+    try:
+        return gpuframes.GpuFrames(args.nfft, hop, args.full_scale)
+    except (OSError, gpuframes.SpecGpuError) as error:
+        raise ComputeError(" ".join(str(error).split()))
 
 
 def open_listener(bind, port):
@@ -440,6 +509,8 @@ def parse_args(argv=None):
     board.add_argument("--pkt-samples", type=int, default=65536, help="DATA 하나의 채널당 샘플 수")
     board.add_argument("--queue-blocks", type=int, default=64, help="계산을 기다리는 블록(DATA)의 최대 수")
     calc = p.add_argument_group("계산")
+    calc.add_argument("--compute", default="cpu", choices=("cpu", "gpu"),
+                      help="cpu = numpy(기본), gpu = 젯슨의 GPU 라이브러리(sw/jetson/spec-gpu를 먼저 빌드)")
     calc.add_argument("--channel", type=int, default=None, choices=(1, 2), help="계산할 채널. 기본은 받는 첫 채널")
     calc.add_argument("--full-scale", type=float, default=2048.0, help="0 dBFS로 볼 int16 값. 보드 2048, SG 32767")
     calc.add_argument("--nfft", type=int, default=4096, choices=(1024, 4096, 16384))
@@ -449,7 +520,10 @@ def parse_args(argv=None):
     pc.add_argument("--pc-bind", default="127.0.0.1", help="PC의 접속을 받을 주소. 다른 기기에서 받으려면 0.0.0.0")
     pc.add_argument("--pc-port", type=int, default=specframe.DEFAULT_PORT)
     p.add_argument("--duration", type=float, default=0.0, help="이 시간(초) 뒤에 끝낸다. 0이면 Ctrl+C까지")
+    p.add_argument("--status-s", type=float, default=0.0, help="이 간격(초)마다 지금 상태를 한 줄 적는다. 0이면 적지 않는다")
     args = p.parse_args(argv)
+    if args.status_s < 0:
+        p.error("--status-s는 0 이상이어야 합니다")
     if args.bw is None:
         args.bw = int(round(args.fs / 1.28))
     channels = [index + 1 for index in sdrp.channels_of(args.ch_mask)]
@@ -469,18 +543,34 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    server = SpectrumServer(args)
+    told = []                                    # 받은 끝내기 신호
+    for name in ("SIGTERM", "SIGHUP"):           # Windows에는 SIGHUP이 없다
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:       # nohup으로 띄웠으면 그대로 무시한다
+            signal.signal(number, lambda got, _frame: told.append(got))
+    try:
+        server = SpectrumServer(args)
+    except ComputeError as error:
+        print("SPEC_GPU_FAILED {}".format(error), file=sys.stderr)
+        return 1
     begin = time.perf_counter()
     server.start()
     try:
-        while server.running() and not 0 < args.duration <= time.perf_counter() - begin:
+        while server.running() and not told and not 0 < args.duration <= time.perf_counter() - begin:
             time.sleep(0.05)
     except KeyboardInterrupt:
         pass
     server.stop()
     server.join()
-    print("SPECREF " + json.dumps(server.summary(), sort_keys=True))
-    sys.stdout.flush()
+    try:
+        print("SPECREF " + json.dumps(server.summary(), sort_keys=True))
+    except OSError:
+        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except OSError:                          # 터미널이 사라졌다. 파이썬이 끝나며 다시 적다가 끝나는 값을 120으로 바꾸지 않게 한다
+            os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
     return server.exit_code
 
 
