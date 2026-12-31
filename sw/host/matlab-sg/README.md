@@ -292,11 +292,18 @@ python sw/host/matlab-sg/tests/scpi_check.py --opc 200               # *OPC? 왕
 
 전송 중에 MATLAB이 접근 위반(0xC0000005)으로 끝나거나, 읽은 구조체에 늘 있는 필드가 없다는 오류(`MATLAB:nonExistentField`)가 난 적이 있습니다. MATLAB의 `timer` 콜백은 실행 중인 코드의 문장 사이에도 끼어드는데, 명령 창이나 스크립트가 객체의 구조체 속성을 읽는 사이 콜백이 같은 속성을 바꾸면 두 증상이 납니다. SG 코드 없이 객체 하나와 `timer`만으로도 나서(2026-12-30, 작업용 PC, R2026b Update 1 `-batch`, 8초씩. 접근 위반은 콜백이 그 속성을 읽어 고친 뒤 다시 넣는 판에서 18번 중 12번, 새 구조체로 바꾸기만 하는 판에서 10번 중 1번, 다른 속성만 바꾸는 대조에서 10번 중 0번) MATLAB 쪽의 결함으로 봅니다. SG는 이 겹침을 피하는 읽기 길을 둡니다.
 
-SG에서도 확인했습니다. UDP로 1 MS/s를 보내는 동안 명령 창 쪽 코드가 `statusSnapshot()`을 0.2초마다 또는 쉬지 않고 부르면, 부른 쪽이 바로 계산하던 고치기 전 코드는 8번 중 3번 접근 위반으로 끝났고, `timer`에서 받는 코드(기다리는 한도를 늘리기 전의 판)는 9번 중 0번이었습니다(2026-12-30, 작업용 PC, `-batch`, 합성 신호, 받는 쪽은 같은 PC의 표시기 수신부, 10초쯤씩). 이것을 처음 알게 된 고치기 전 코드의 한 번은 이 수에 넣지 않았습니다. 지금 코드로는 2026-12-31에 같은 방법으로 네 번 돌려 0번이었습니다.
+SG에서도 확인했습니다. 부른 쪽이 바로 계산하던 고치기 전 코드와 `timer`에서 받는 지금 코드를 견준 것입니다(2026-12-31, 작업용 PC, R2026b Update 1 `-batch`, 합성 신호, 127.0.0.1, 회차마다 새 MATLAB).
+
+| 전송 중에 `statusSnapshot()`을 되풀이해 부름 | 지금 코드 | 고치기 전 코드 |
+| --- | --- | --- |
+| TCP 250 kS/s, 4초 동안 쉬지 않고(단위 시험 `statusSnapshotDuringStreaming`) | 30번 중 접근 위반과 읽기 오류 0번 | 10번 중 접근 위반 2번, `nonExistentField` 1번 |
+| UDP 1 MS/s, 10초 동안 0.2초마다 또는 쉬지 않고 | 30번 중 접근 위반과 읽기 오류 0번 | 10번 중 접근 위반 3번 |
+
+지금 코드로 상태를 읽지 않고 1 MS/s를 30분씩 보낸 네 번(데스크톱 MATLAB, TCP)도 비정상 종료 없이 손실 0으로 끝났습니다. 횟수를 정해 확인한 것이라 앞으로도 나지 않는다는 뜻은 아닙니다.
 
 | 전송 중에 읽는 것 | 써도 되는가 |
 | --- | --- |
-| `app.statusSnapshot()` | 씁니다. SG의 `timer`가 다음 주기의 끝에 계산해 준 값을 받으므로 한 주기(약 0.05초)쯤 기다립니다. UDP로 보낼 때는 0.1–0.2초가 걸리기도 하고, SG를 띄운 직후의 첫 번째는 0.4–2.5초 걸립니다(그동안 창을 만드는 것으로 보입니다). `timer` 콜백 안에서 부르거나 SG의 `timer`가 멈춰 있으면 바로 계산합니다. `timer`가 도는데도 400번(약 2–6초)을 쉬도록 답이 없으면 그때도 바로 계산하는데, 이때는 다시 겹칠 수 있으므로 `app.SnapshotTimeouts`에 횟수를 남깁니다(0이 정상) |
+| `app.statusSnapshot()` | 씁니다. SG의 `timer`가 다음 주기의 끝에 계산해 준 값을 받으므로 한 주기(약 0.05초)쯤 기다립니다(1 MS/s TCP 전송 중 0.25초마다 200번: 중앙값 0.036초, 95번째 백분위수 0.055초). UDP로 보낼 때는 0.1–0.2초가 걸리기도 하고(MATLAB 네 개를 나란히 돌린 시험에서는 한 번에 0.7초까지), SG를 띄운 직후의 첫 번째는 0.4–2.5초 걸립니다(그동안 창을 만드는 것으로 보입니다). `timer` 콜백 안에서 부르거나 SG의 `timer`가 멈춰 있으면 바로 계산합니다. `timer`가 도는데도 400번(약 2–6초)을 쉬도록 답이 없으면 그때도 바로 계산하는데, 이때는 다시 겹칠 수 있으므로 `app.SnapshotTimeouts`에 횟수를 남깁니다(0이 정상) |
 | 화면 칸의 글자(`app.Controls.State.Text` 등), 숫자 하나(`app.Settings.LevelDbfs` 등) | 써도 되는 것으로 봅니다. SG 없는 시험(글자와 숫자를 8초씩 6번씩)에서는 이상이 없었습니다. 논리값 하나는 따로 재지 않았습니다. 다만 12-25의 비정상 종료 하나는 시험 순서로 미루어 보면 화면 글자만 읽던 때였습니다 |
 | `app.Board.Stats`, `app.Board.State`, `app.Board.Config`, `app.TickDurations`, `app.UdpTickDurations` | 바로 읽지 않습니다. 앞의 셋은 `statusSnapshot()`의 `SentSamples`, `LagSeconds`, `BoardState`, `Config`로 봅니다. `TickDurations`는 `app.close()` 뒤에 읽습니다 |
 | `run_signal_board`, `run_skeleton_board` | 도는 동안 통계를 찍을 때(`ReportEvery`, 기본 5초마다) `Stats`를 바로 읽습니다(고치지 않았습니다). `ReportEvery=0`이면 `timer`를 멈춘 뒤에만 읽습니다 |
@@ -308,6 +315,6 @@ SG에서도 확인했습니다. UDP로 1 MS/s를 보내는 동안 명령 창 쪽
 - 12-30 11:34의 비정상 종료(데스크톱 MATLAB, 젯슨으로 0.5 MS/s 전송 중)가 이 겹침 때문인지. 오류가 난 자리가 SG 없는 시험의 것과 달랐습니다.
 - 화면만 쓸 때(칸에 값을 넣거나 단추를 누르는 콜백이 `timer`와 겹칠 때)도 나는지.
 
-`timer` 콜백이 MATLAB의 시간을 거의 다 쓰면 명령 창 쪽 코드는 `statusSnapshot()`이 아니어도 거의 나아가지 못합니다(작업용 PC, SG 없는 시험, 1 ms 주기 `timer`가 한 번에 3 ms씩 일하게 함: 2026-12-30에 MATLAB 네 개를 나란히 돌렸을 때는 띄우는 시간까지 넣은 60초 안에 반복문 한 바퀴를 끝내지 못했고, 12-31에 혼자 돌렸을 때는 첫 바퀴에 9.7초가 걸림). SG의 `timer`만으로는 그 정도가 되지 않지만, 같은 MATLAB에서 다른 `timer`를 촘촘히 돌리면 `statusSnapshot()`이 늦게 돌아옵니다.
+`timer` 콜백이 MATLAB의 시간을 거의 다 쓰면 명령 창 쪽 코드는 `statusSnapshot()`이 아니어도 거의 나아가지 못합니다(작업용 PC, SG 없는 시험, 1 ms 주기 `timer`가 한 번에 3 ms씩 일하게 함: 2026-12-30에 MATLAB 네 개를 나란히 돌렸을 때는 띄우는 시간까지 넣은 60초 안에 반복문 한 바퀴를 끝내지 못했고, 12-31에 혼자 돌렸을 때는 첫 바퀴에 9.7초가 걸림). SG의 `timer`만으로는 그 정도가 되지 않지만, 같은 MATLAB에서 다른 `timer`를 촘촘히 돌리면 `statusSnapshot()`이 늦게 돌아옵니다(1 ms 주기 `timer`를 함께 돌린 시험에서 한 번에 가장 오래 걸린 값: 하나씩 돌리면 0.4–2.0초, 두 개를 나란히 돌리면 10.9초까지. 고치기 전 코드는 나란히 돌려 1.4초까지였습니다. 가장 오래 걸린 때에는 전송도 끊겼습니다).
 
-근거와 횟수: [작업 261230-sg-matlab-crash](../../../docs/aidlc/intents/261230-sg-matlab-crash/construction/sg-safe-read/design.md)
+근거와 횟수: 작업 261230-sg-matlab-crash의 [시험 결과](../../../docs/aidlc/intents/261230-sg-matlab-crash/construction/build-and-test.md)와 [구현 기록](../../../docs/aidlc/intents/261230-sg-matlab-crash/construction/sg-safe-read/design.md)

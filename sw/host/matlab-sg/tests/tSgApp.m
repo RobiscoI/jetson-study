@@ -272,7 +272,9 @@ classdef tSgApp < matlab.uitest.TestCase
             tc.verifyEqual(s.OutOfBand, "수신 대역 밖: RF − 중심 = +1.000 MHz, 대역 ± 0.125 MHz");
             tc.verifyEqual(string(c.OutOfBand.Text), s.OutOfBand);
             tc.verifyEqual([s.RateMismatch, s.Clip], ["", ""]);
-            tc.verifyEqual(s.Lag, "", "tcpclient는 모두 받아 두므로 밀림이 없음");
+            % 새 MATLAB의 첫 전송은 시작할 때 잠깐 밀려 밀림 줄이 뜰 수 있다(작업 261223-sg-lag-test, 261230-sg-matlab-crash).
+            % 그래서 한순간도 없는지가 아니라 곧 지워지는지를 본다.
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().Lag == "", 5), "tcpclient는 모두 받아 두므로 밀림이 이어지지 않음");
             tc.verifyTrue(startsWith(s.LagMaxText, "가장 크게 밀린 값 "));
             tc.verifyFalse(isnan(s.LagSeconds));
 

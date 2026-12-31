@@ -1,5 +1,5 @@
 <!-- 제출하지 않은 초안입니다. 제출은 사용자가 직접 합니다(요구사항 FR-06). 연락처와 라이선스 정보는 넣지 않았습니다.
-     아래 "Actual result"의 횟수는 미리 확인한 것이고 3.5에서 10번씩 다시 재어 고칩니다. -->
+     아래 "Actual result"의 횟수는 2026-12-31에 잰 값입니다(3.5, output/run-136). -->
 
 # MATLAB ends with an access violation when main code reads a struct property that a timer callback writes
 
@@ -17,7 +17,7 @@ Nothing else is needed: no toolbox, no MEX or .NET code, no figure.
 | --- | --- |
 | MATLAB | R2026b Update 1 (26.2.0.3433840), 64-bit |
 | Operating system | Windows 11 Pro 10.0.26300 |
-| How it was started | `matlab -batch` (a new process for each run) |
+| How it was started | `matlab -batch`, and the desktop with `matlab -wait -r` (a new process for each run) |
 
 We also saw the same symptoms in our own application on a second PC with R2026b Update 3. The reduced code below was not
 run there.
@@ -40,17 +40,20 @@ Both commands print `no crash: ...`. A property read should return either the ol
 
 ## Actual result
 
-| Command | Runs | Ended with an access violation | Finished normally |
-| --- | --- | --- | --- |
-| `reproTimerRead(8)` | 4 | 4 | 0 |
-| `reproTimerRead(8, false)` (control) | 1 | 0 | 1 (11.7 million reads) |
+| Command | Started with | Runs | Ended with an access violation | Finished normally |
+| --- | --- | --- | --- | --- |
+| `reproTimerRead(8)` | `-batch` | 10 | 10 | 0 |
+| `reproTimerRead(8, false)` (control) | `-batch` | 10 | 0 | 10 (67.6 million reads in total) |
+| `reproTimerRead(8)` | desktop | 6 | 5 | 0 (one run was still open after 90 s and we stopped it) |
+| `reproTimerRead(8, false)` (control) | desktop | 6 | 0 | 6 |
 
 Fault locations (exception code 0xC0000005):
 
 | Module | Offset | Source | Where we saw it |
 | --- | --- | --- | --- |
 | `libmwlxeindexing.dll` | 0xebde0, 0xebf18 | Windows application log (event 1000) and MATLAB crash reports | loops whose callback reads, changes and writes back the struct, like the one above |
-| `libut.dll` | 0x4dfdb | Windows application log | our application (4 of 4 crashes in one series) |
+| `libut.dll` | 0x4dfdb | Windows application log | our application (all 8 crashes that Windows recorded in two series) |
+| `libut.dll` | 0x4dfca | Windows application log | a loop like the one above (1 crash) |
 | `libut.dll` | 0x4dfdb | MATLAB crash report | a loop whose callback only assigns a new struct (1 crash) |
 | `libmx.dll` | 0x38d14 | MATLAB crash report | a loop that also caught and inspected read errors (1 crash) |
 | unknown (no module name) | differs per run | Windows application log | a loop whose callback replaces a whole handle object (5 of 5 crashes, matched by time) |
@@ -58,6 +61,10 @@ Fault locations (exception code 0xC0000005):
 We have four crash reports from reduced loops. In three of them the top of the stack looks up a field of a scalar struct
 (`rdot_reference_scalar_struct`, or `ut_ghash_query_element` called from `rdot_scalar_struct`). In the fourth it is
 `mxGetClassName`.
+
+Windows did not record an event for every crash. We counted a run as crashed when MATLAB printed the access violation
+report. The desktop runs left no output, so there we used the Windows application log: all five have an event 1000 with
+exception code 0xC0000005 in `libmwlxeindexing.dll` at 0xebde0.
 
 ## What we tried
 
@@ -69,7 +76,7 @@ We have four crash reports from reduced loops. In three of them the top of the s
 - The property holds a numeric array instead of a struct: no failure in 4 runs of 8 s.
 - Avoiding it: the main code does not read the property. It hands a request object to the callback, the callback fills
   the object once and sets a logical flag, and the main code waits with `pause` until the flag is set: no failure in
-  10 runs of 8 s (14,020 requests).
+  30 runs of 8 s (42,448 requests).
 
 ## Questions
 
