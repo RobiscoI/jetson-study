@@ -74,7 +74,7 @@ Jetson Nano 2GB의 값입니다. Orin Nano Super는 아래 "Jetson Orin Nano Sup
 
 ## Jetson Orin Nano Super
 
-위 "젯슨"과 아래 "연결", "제약"은 Jetson Nano 2GB에서 확인한 것입니다. 이 절은 Orin Nano Super 개발 키트에서 2026-12-29–30에 작업용 PC와 USB로 이어 확인한 것입니다. 이 저장소의 프로그램 중 이 장비에서 돌려 본 것은 단위 시험뿐입니다(아래 "단위 시험"). Nano 2GB에서 잰 수치를 이 장비의 결과로 쓰지 않습니다.
+위 "젯슨"과 아래 "연결", "제약"은 Jetson Nano 2GB에서 확인한 것입니다. 이 절은 Orin Nano Super 개발 키트에서 2026-12-29–30에 작업용 PC와 USB로 이어 확인한 것입니다. 뒤에 확인한 것은 줄마다 날짜를 적었습니다. Nano 2GB에서 잰 수치를 이 장비의 결과로 쓰지 않습니다.
 
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
@@ -86,9 +86,10 @@ Jetson Nano 2GB의 값입니다. Orin Nano Super는 아래 "Jetson Orin Nano Sup
 | CUDA, 컴파일러 | CUDA 12.6(`nvcc` 12.6.68), cuDNN 9.3.0, TensorRT 10.3.0, g++ 11.4.0, cmake 3.22.1 | 2026-12-30, `nvcc --version`(`/usr/local/cuda/bin`에 있고 PATH에는 없음), `dpkg-query` |
 | cuFFT와 GPU 빌드 | `libcufft-12-6`, `libcufft-dev-12-6` 11.2.6.59-1(`CUFFT_VERSION 11206`)이 설치돼 있어 새 패키지 없이 cuFFT를 쓴다. CMake로 빌드할 때는 PATH에 `/usr/local/cuda/bin`을 더해야 CUDA 컴파일러를 찾는다. GPU는 이름 "Orin", compute capability 8.7, CPU와 메모리를 함께 쓰고(`integrated = 1`) 고정 호스트 메모리를 바로 읽는다(`canMapHostMemory = 1`). GPU 클럭은 306–918 MHz로 저절로 바뀐다(`/sys/class/devfreq/17000000.gpu`의 `cur_freq`로 `sudo` 없이 읽음. 전원 모드 25W) | 2026-12-30–31, `dpkg -l`, `cudaGetDeviceProperties`, `sw/jetson/spec-gpu/build.sh`, `/sys/class/devfreq` |
 | 설치된 도구 | `git`, `curl`, `iperf3`, `nc`, Docker 28.2.2, nvidia-container-toolkit 1.16.2 | 2026-12-30 |
-| 없는 것 | `pip`, PyQt5, pyqtgraph, pyzmq, PyTorch, CuPy, onnxruntime, `iperf`. **PyQt5와 pyqtgraph가 없어 표시기(`sw/jetson/iq-viewer`)는 지금 상태로 창을 띄우지 못한다.** Ubuntu 22.04의 apt 후보는 PyQt5 5.15.6, pyqtgraph 0.12.4다(설치하지 않음). Nano 2GB에서 쓰는 pyqtgraph 0.10.0은 Python 3.10에서 없어진 `collections.Sequence`를 써서 그대로는 쓸 수 없을 것으로 보인다(소스로 읽음, 실행하지 않음) | 2026-12-30, `import` 시험, `apt-cache policy`, 패키지 소스 |
+| 화면 패키지 | PyQt5 5.15.6(Qt 5.15.3)과 pyqtgraph 0.12.4. JetPack에는 없어서 Ubuntu 22.04의 패키지 21개를 사용자가 시스템에 설치했다(새로 21, 올림 0, 지움 0). 이 패키지로 표시기(`08ba94d30276`) 시험 250개 중 실패 0(건너뜀 2), 창으로 PC의 SG 신호(합성, USB, 1 MS/s)를 60초씩 두 번 받아 빠진 샘플 0. 아래 "표시기(설치 전 확인)"은 설치하기 전의 기록이다 | 2027-01-01 03:03(설치), 작업 261203-matlab-sg-jetson의 `operation/deployment.md` |
+| 없는 것 | `pip`, pyzmq, PyTorch, CuPy, onnxruntime, `iperf`. Nano 2GB에서 쓰는 pyqtgraph 0.10.0은 Python 3.10에서 없어진 `collections.Sequence`를 써서 그대로는 쓸 수 없을 것으로 보인다(소스로 읽음, 실행하지 않음) | 2026-12-30, `import` 시험, `apt-cache policy`, 패키지 소스 |
 | 단위 시험 | 소스 `d72a755`를 고치지 않고 임시 폴더에서 돌렸다. 표시기(`sw/jetson/iq-viewer/tests`) 249개 통과(그중 38개 건너뜀. PyQt5와 pyqtgraph가 없어 창 시험은 돌지 않음). 공통 모듈(`sw/shared/sdrp/tests`) 59개 중 58개 통과, 1개(`test_t8_second_client_while_streaming`) 오류(`ConnectionResetError`). 이 시험만 20번 되풀이했을 때는 모두 통과했고 원인은 가르지 않았다 | 2026-12-30 00:28–00:31, 젯슨(Python 3.10.12), 합성 입력 |
-| 표시기(설치 전 확인) | 받아 둔 PyQt5 5.15.6과 pyqtgraph 0.12.4(Qt 5.15.3) 패키지를 시스템에 설치하지 않고 사용자 폴더(`~/jetson-study/packages/pyqt5-root/`)에 풀어 환경 변수로 가리켜 돌렸다. 표시기 시험 250개 통과(건너뜀 2), 공통 모듈 시험 59개 통과. VNC 화면(:1)에 표시기가 떴다(같은 Orin 안의 모의 보드, 2437 MHz, 2.56 MS/s, 25초 한 번에 손실 0). 설치된 패키지로는 아직 돌려 보지 않았다 | 2026-12-30 01:24–01:41, 젯슨(Orin), 합성 입력, 소스 `6dc0eab`에 `window.py` 수정을 더한 것 |
+| 표시기(설치 전 확인) | 받아 둔 PyQt5 5.15.6과 pyqtgraph 0.12.4(Qt 5.15.3) 패키지를 시스템에 설치하지 않고 사용자 폴더(`~/jetson-study/packages/pyqt5-root/`)에 풀어 환경 변수로 가리켜 돌렸다. 표시기 시험 250개 통과(건너뜀 2), 공통 모듈 시험 59개 통과. VNC 화면(:1)에 표시기가 떴다(같은 Orin 안의 모의 보드, 2437 MHz, 2.56 MS/s, 25초 한 번에 손실 0). 설치한 뒤의 것은 위 "화면 패키지" | 2026-12-30 01:24–01:41, 젯슨(Orin), 합성 입력, 소스 `6dc0eab`에 `window.py` 수정을 더한 것 |
 | USB 네트워크로 받기 | 받기만 할 때 중앙값 34.53 MB/s(1채널로 8.62 MS/s. 10초씩 6번, 첫 번 제외). 표시기는 2.56 MS/s와 5.12 MS/s를 60초씩 3번 받아 빠진 샘플 0. 12.8 MS/s부터는 USB 처리량을 넘으므로 유선이 필요하다. 보낸 쪽은 작업용 PC의 `fw_board.py`(합성), 패키지는 설치 전 | 2026-12-30, 작업 261230-orin-port의 `measurements.md` |
 | 펌웨어(QSPI) | 버전은 미확인. 업데이트하지 않고 JetPack 6.2.1 카드로 바로 부팅됐다. NVIDIA 문서는 36.0 이상을 요구한다. 보려면 사용자가 `sudo nvbootctrl dump-slots-info`를 실행한다 | 2026-12-29 |
 | 시각 | `Asia/Seoul`. 유선 인터넷에 연결했을 때 자동으로 맞춰졌다. Nano 2GB와 달리 PC의 시간 서버에 맞추는 설정은 없다. 인터넷 없이 다시 켜면 시각이 틀어진다. 전원이 갑자기 빠졌다가 다시 켜진 뒤(USB만 연결) 젯슨이 PC보다 37,826초(약 10시간 30분) 늦었고 `System clock synchronized: no`였다. 그때 젯슨에서 PC(192.168.55.100:123)에 직접 물으면 응답이 없었다(3초 시간 초과, 한 번). 맞추려면 사용자가 `sudo`로 시각을 정한다. 같은 때 `~/jetson-study/sw`의 파일 120개와 받아 둔 패키지 21개의 SHA-256은 꺼지기 전과 같았다 | 2026-12-30(다시 켠 뒤는 10:56–10:58), `timedatectl`, `timesyncd.conf`, Python으로 NTP 질의, `sha256sum` |
