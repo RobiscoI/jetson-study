@@ -44,10 +44,13 @@ class Counter(object):
 
     def new_link(self):
         """새로 접속했다. 끊겨 있던 시간이 초당 값과 멈춤 판정에 들지 않게 한다. 센 수와 순번은 이어 간다."""
-        self._messages.clear()
-        self._results.clear()
+        self._forget_rates()
         self._most_samples = self._grew_at = None    # 가장 컸던 samples_in과, 그것이 마지막으로 늘어난 때
         self.stalled = False                         # 받은 샘플 수가 늘지 않고 있는가
+
+    def _forget_rates(self):
+        self._messages.clear()
+        self._results.clear()
 
     def add(self, header, now):
         """메시지 하나(결과나 상태)를 now(초)에 받았다."""
@@ -60,9 +63,12 @@ class Counter(object):
             self._last_seq = None
             self.new_link()
         if self._grew_at is None or header.samples_in > self._most_samples:
-            self._most_samples, self._grew_at, self.stalled = header.samples_in, now, False
-        elif not header.n_traces and now - self._grew_at >= STALL_S:
-            self.stalled = True                   # 밀린 결과의 값은 옛것이므로, 그 순간의 값인 상태 메시지로만 본다
+            stalled, self._most_samples, self._grew_at = False, header.samples_in, now
+        else:                                     # 밀린 결과의 값은 옛것이므로, 그 순간의 값인 상태 메시지로만 본다
+            stalled = self.stalled or not header.n_traces and now - self._grew_at >= STALL_S
+        if stalled != self.stalled:               # 흐르던 때와 멈춘 때를 한 구간에 섞어 재지 않는다
+            self.stalled = stalled
+            self._forget_rates()
         self._messages.append(entry)
         if not header.n_traces:                   # 상태 메시지는 순번을 쓰지 않는다(다음 결과의 번호가 적혀 있다)
             return

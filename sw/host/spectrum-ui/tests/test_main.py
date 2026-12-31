@@ -11,6 +11,7 @@ import fakes
 from fakes import lines, result, status
 from specui import __main__ as cli
 from specui import link
+import specframe
 
 
 def stream(k, samples=1280):
@@ -94,6 +95,19 @@ class RecordTest(unittest.TestCase):
             record = cli.Record(0.0)
             self.feed(record, 5, **{name: 64})
             self.assertIsNone(record.summary(101.0)["frames_match"])
+
+    def test_one_frame_missing_inside_a_result(self):
+        """끊긴 자리가 없는데 한 결과의 프레임이 하나 모자라면 "셈할 수 없음"이 아니라 틀린 것이다."""
+        for changes in ({}, {"flags": specframe.FLAG_AFTER_GAP}):
+            record = cli.Record(0.0)
+            for k in range(6):
+                values = stream(k)
+                values["frames"] -= k == 3
+                values["frames_done"] -= k >= 3
+                if k == 3:
+                    values.update(changes)
+                record.add(*fakes.parsed(result(seq=k, **values)), 100.0 + 0.05 * k)
+            self.assertIs(record.summary(101.0)["frames_match"], None if changes else False)
 
     def test_without_a_limit_the_window_ends_now(self):
         record = cli.Record(0.0)

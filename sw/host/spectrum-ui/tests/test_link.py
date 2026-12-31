@@ -119,6 +119,25 @@ class CounterTest(unittest.TestCase):
             self.counter.add(parsed(status(samples_in=2600000 * k))[0], 1.02 * k)
             self.assertFalse(self.counter.stalled)
 
+    def test_rates_right_after_the_iq_comes_back(self):
+        """멈춰 있던 시간이 초당 값에 들면, 받고 있는데 0에 가까운 속도로 보인다."""
+        for k in range(20):
+            self.counter.add(header(seq=k, samples_in=128000 * (k + 1), frames_done=62 * (k + 1)), 0.05 * k)
+        for k in range(5):
+            self.counter.add(parsed(status(seq=20, samples_in=2560000, frames_done=1240))[0], 1.97 + 1.02 * k)
+            rates = self.counter.rates(1.97 + 1.02 * k)
+            self.assertIsNone(rates["results_per_s"])            # 멈춘 동안 앞의 속도를 적지 않는다
+            self.assertIn(rates["frames_per_s"], (None, 0.0))
+        for k in range(20, 80):
+            now = 7.0 + 0.05 * (k - 20)
+            self.counter.add(header(seq=k, samples_in=128000 * (k + 1), frames_done=62 * (k + 1)), now)
+            rates = self.counter.rates(now)
+            if k == 20:
+                self.assertEqual(set(rates.values()), {None})
+            else:
+                self.assertAlmostEqual(rates["samples_per_s"], 2560000.0, delta=1.0)
+                self.assertAlmostEqual(rates["results_per_s"], 20.0, places=3)
+
     def test_late_result_is_not_a_stall(self):
         """계산이 밀리면 결과의 샘플 수가 앞선 상태 메시지보다 작다. IQ는 계속 오고 있다."""
         for k in range(6):

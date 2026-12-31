@@ -57,6 +57,7 @@ class Record(object):
         self.count = 0                          # 첫 결과 뒤에 받은 결과 수
         self.bytes = 0
         self.frames_match = True                # 계산한 프레임 수가 맞는가. 신호가 끊긴 적이 있으면 None(셈할 수 없음)
+        self._previous = None                   # 앞 결과의 (순번, 첫 샘플 번호)
         self._times = collections.deque(maxlen=KEEP)
         self._lateness = collections.deque(maxlen=KEEP)
 
@@ -73,15 +74,23 @@ class Record(object):
             self.bytes += specframe.HEADER.size + specframe.body_len(header)
         self._times.append(now)
         self._lateness.append(header.lateness_us / 1e3)
-        # 신호가 끊긴 적이 없으면 받은 샘플 수에서 계산했어야 할 프레임 수가 정해진다(docs/interface.md).
-        # 끊긴 적이 있으면 결과의 끝 샘플 번호와 받은 샘플 수가 어긋난다
-        end = header.first_sample + (header.frames - 1) * header.hop + header.nfft
-        gap = header.samples_lost or header.samples_dropped or not 0 <= header.samples_in - end < header.hop
-        if self.frames_match and gap:
+        # 신호가 끊긴 적이 없으면 받은 샘플 수에서 계산했어야 할 프레임 수가 정해진다(docs/interface.md)
+        if self.frames_match and self._after_gap(header):
             self.frames_match = None
         elif self.frames_match and header.frames_done != (header.samples_in - header.nfft) // header.hop + 1:
             self.frames_match = False
+        self._previous = (header.seq, header.first_sample)
         self.last = (header, avg, peak)
+
+    def _after_gap(self, header):
+        """이 결과까지 신호가 끊긴 적이 있는가."""
+        if header.samples_lost or header.samples_dropped:
+            return True
+        if self._previous is not None and header.seq == self._previous[0] + 1:
+            return bool(header.flags & specframe.FLAG_AFTER_GAP) or header.first_sample < self._previous[1]
+        # 앞 결과를 못 봤으면 번호로 안다. 끊긴 적이 있으면 이 결과의 끝 샘플 번호와 받은 샘플 수가 어긋난다
+        end = header.first_sample + (header.frames - 1) * header.hop + header.nfft
+        return not 0 <= header.samples_in - end < header.hop
 
     def over(self, now):
         return self.first is not None and 0 < self.seconds < now - self.first
