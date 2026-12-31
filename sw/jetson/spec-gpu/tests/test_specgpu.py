@@ -92,8 +92,9 @@ class TestAccuracy(unittest.TestCase):
     def test_next_to_a_loud_tone(self):
         """0 dBFS에 가까운 톤과 함께 있는 -100 dBFS 근처의 칸. 단정밀도 FFT의 오차가 드러나는 곳이다.
 
-        평균은 0.01 dB 안이다. 최대 유지는 가장 큰 칸에서 85 dB 안쪽만 0.01 dB 안이고, 그보다 작은 칸은 넘을 수
-        있다(NFR-01을 채우지 못하는 조건. 측정 기록에 적는다). 그런 칸은 0.05 dB를 넘지 않는지만 본다.
+        20장 이상 합친 평균은 0.01 dB 안이다. 최대 유지는 가장 큰 칸에서 85 dB 안쪽만 0.01 dB 안이고, 그보다 작은 칸은
+        넘을 수 있다(NFR-01을 채우지 못하는 조건. 측정 기록에 적는다). 그런 칸은 0.05 dB를 넘지 않는지만 본다. 0.05는 이
+        입력에서 잰 가장 큰 값 0.029보다 조금 큰 값으로, 더 나빠지는 것을 잡으려는 것이지 요구사항의 기준이 아니다.
         """
         for nfft in SIZES:
             for name, iq, full_scale in compare.loud_tones(nfft, 5 * BLOCK):
