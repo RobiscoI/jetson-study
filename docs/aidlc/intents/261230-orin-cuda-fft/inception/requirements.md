@@ -86,6 +86,6 @@
 | A-02 | 25.6 MS/s의 측정(NFR-02, 03)은 보드 흉내 서버를 Orin 안에서 돌려 한다. USB 네트워크는 34.53 MB/s까지라 25.6 MS/s(102.4 MB/s)를 못 나른다. PC가 보내는 끝에서 끝까지의 확인은 2.56 MS/s나 5.12 MS/s로 한다 | 가정. 승인 때 확인 |
 | A-03 | Orin에 cuFFT 개발 파일(헤더와 `libcufft`)이 있다 | 확인함(2026-12-30 13:38, Orin에서 직접. `libcufft-dev-12-6` 11.2.6.59-1, 컴파일과 실행까지. `construction/gpu-fft/design.md`) |
 | A-04 | 두 채널을 받을 때는 한 채널만 계산한다 | 가정. 승인 때 확인 |
-| A-05 | 젯슨 실행 파일은 C++로 쓴다(받는 스레드, 계산 스레드, 보내는 스레드). 팀 ICD 가운데 CONFIG, START, STOP, ACK, DATA만 C++로 다시 쓴다. 정의는 `sw/shared/sdrp`와 시험 벡터로 맞춘다 | 가정. 승인 때 확인 |
+| A-05 | 젯슨 실행 파일은 C++로 쓴다(받는 스레드, 계산 스레드, 보내는 스레드). 팀 ICD 가운데 CONFIG, START, STOP, ACK, DATA만 C++로 다시 쓴다. 정의는 `sw/shared/sdrp`와 시험 벡터로 맞춘다 | **바뀜(2026-12-31, 사용자의 "알아서 권장안으로 진행해줘"로 적용. 사용자 확인 전)**: 새 C++ 프로그램 대신 있는 Python 프로그램 `ref_server.py`에 GPU 계산을 더함. 25.6 MS/s 60초를 따라가 C++는 만들지 않음. 이 문서의 "젯슨 실행 파일"은 `ref_server.py --compute gpu`를 뜻함 |
 | A-06 | 합치는 주기는 기본 50 ms(초당 20장)이고 명령줄로 바꿀 수 있다 | 가정 |
 | Q-01 | 작업용 PC에 PyQt5와 pyqtgraph가 없다(2026-12-30 확인. Python 3.12, numpy 2.5.2). PC 화면에 필요하다. `inception/requirements-questions.md`의 Q1 | 질문. 답 전 |

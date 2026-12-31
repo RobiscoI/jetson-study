@@ -7,7 +7,7 @@
 | --- | --- | --- |
 | [IQ 스트림](#iq-스트림) | 표시기(젯슨) ↔ 가상 보드(PC의 MATLAB SG) | 구현함(2026-12-04). PC ↔ 젯슨(USB)의 통합 시험과 측정: `viewer-core`까지는 `tcpserver`로 만든 앞 가상 보드로, 그 뒤(`viewer-mod` 2·3차, `sg-app` 2차, 2026-12-04–05)는 .NET 소켓으로 바꾼 지금 가상 보드로 함. 실제 보드와는 시험하지 않음. [UDP 모드](#udp-모드-실험-기능-팀-icd-확장-제안)는 실험 기능이다. 형식 코드(2026-12-05, `sdrp-udp`)와 표시기의 UDP 수신(2026-12-05–06, `viewer-udp`. 시험 상대 `udp_board.py`로 시험했고, `sg-udp`에서 MATLAB SG와도 시험함)과 SG의 UDP 송신(2026-12-06–07, `sg-udp`. "UDP 허용"을 켤 때만. PC 안 단위 시험과, 젯슨 표시기와 USB로 합성 신호 시험)이 있음 |
 | [SG 원격 명령](#sg-원격-명령) | 다른 프로그램 → MATLAB SG | 구현함(2026-12-05, `sg-scpi`). PC 안(127.0.0.1)에서만 시험함. 젯슨은 쓰지 않음 |
-| [스펙트럼 결과](#스펙트럼-결과-젯슨--pc) | 젯슨 → PC 화면 | 형식과 시험용 보내는 프로그램을 구현함(2026-12-30, 작업 261230-orin-cuda-fft의 `spec-link` 앞부분). PC 화면도 구현함(2026-12-31, `pc-ui`). 작업용 PC 안(127.0.0.1)에서 합성 입력으로만 시험함. 젯슨 실행 파일은 계획 단계 |
+| [스펙트럼 결과](#스펙트럼-결과-젯슨--pc) | 젯슨 → PC 화면 | 형식과 시험용 보내는 프로그램을 구현함(2026-12-30, 작업 261230-orin-cuda-fft의 `spec-link` 앞부분). PC 화면도 구현함(2026-12-31, `pc-ui`). 보내는 프로그램에 젯슨의 GPU로 계산하는 `--compute gpu`를 더함(2026-12-31, `spec-link` 뒷부분). Jetson Orin Nano Super → PC(USB)로 합성 입력에서 시험함. 실제 보드와는 시험하지 않음 |
 
 근거: [`aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md`](aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md)의 ADR-01–ADR-04
 
@@ -213,7 +213,7 @@
 - UDP 모드(실험 기능): 젯슨 프로그램(표시기)은 작업 단위 `viewer-udp`에서 바뀌었다(UDP를 고를 때만. 기본 TCP의 동작은 그대로). PC 프로그램(MATLAB SG)은 `sg-udp`에서 바뀌었다("UDP 허용"을 켤 때만. 기본은 꺼져 있고 TCP의 동작은 그대로). 형식 코드는 MATLAB `+sdrp/`와 `sw/shared/sdrp/sdrp_udp.py`에 있다.
 - SG 실행 파일(`sg.exe`, `sw/host/matlab-sg/build_sg_exe.m`이 만듦): MATLAB SG를 그대로 묶은 것이라 통신 형식이 같다. 작업용 PC 안(127.0.0.1)에서 합성 신호로 1 MS/s 60초를 끊김 0, `seq` 오류 0으로 받았고(신호의 내용은 보지 않음), 원격 명령 시험의 결과가 MATLAB에서 띄운 SG와 같았다(작업 261205-board-rx `sg-exe`. 젯슨 표시기와는 2026-12-08에 RTX 노트북 빌드로 USB 네트워크에서 1 MS/s 60초를 끊김 0으로 받았다).
 - 보드 흉내 서버(`sw/shared/sdrp/fw_board.py`, PC와 젯슨에서 같은 파일)와 표시기의 `--preset board`: 위 "7020-SDR 보드에 붙일 때". 형식을 바꾸지 않는다.
-- 스펙트럼 결과의 시험용 보내는 프로그램(`sw/shared/spec/ref_server.py`, PC와 젯슨에서 같은 파일): ICD의 PC 역할을 구현한다. TCP만 쓰고 `sdrp.py`를 쓴다. PC로 보내는 형식은 아래 "스펙트럼 결과 (젯슨 → PC)".
+- 스펙트럼 결과를 보내는 프로그램(`sw/shared/spec/ref_server.py`, PC와 젯슨에서 같은 파일): ICD의 PC 역할을 구현한다. TCP만 쓰고 `sdrp.py`를 쓴다. PC로 보내는 형식은 아래 "스펙트럼 결과 (젯슨 → PC)".
 - 팀 SDR 프로젝트의 보드 펌웨어와 PC 프로그램: 이 저장소의 작업으로 바뀌는 것이 없다.
 
 ## SG 원격 명령
@@ -355,9 +355,8 @@ SCPI 형태를 따르지만 SCPI 전체를 구현하지는 않습니다.
 | 프로그램 | 역할 | 상태 |
 | --- | --- | --- |
 | [`sw/shared/spec/specframe.py`](../sw/shared/spec/specframe.py) | 형식을 만들고 읽는 모듈. Python 프로그램은 모두 이것을 씀 | 구현함 |
-| [`sw/shared/spec/ref_server.py`](../sw/shared/spec/ref_server.py) | 보냄(시험용, CPU로 계산) | 구현함 |
+| [`sw/shared/spec/ref_server.py`](../sw/shared/spec/ref_server.py) | 보냄. CPU(numpy, 기본)나 젯슨의 GPU(`--compute gpu`, [`sw/jetson/spec-gpu`](../sw/jetson/spec-gpu/README.md))로 계산 | 구현함 |
 | [`sw/host/spectrum-ui/`](../sw/host/spectrum-ui/README.md) | 받음(PC 화면) | 구현함 |
-| 젯슨 실행 파일(C++, GPU로 계산) | 보냄 | 계획(같은 작업의 `spec-link` 뒷부분) |
 
 형식을 바꾸면 이 표의 프로그램과 이 절을 함께 고칩니다.
 
@@ -367,7 +366,7 @@ SCPI 형태를 따르지만 SCPI 전체를 구현하지는 않습니다.
 | --- | --- |
 | 전송 방식 | TCP. 젯슨이 기다리고 PC가 접속함(PC로 들어오는 연결이 없음) |
 | 포트 | 5300. 바꿀 수 있음. 보드의 5000–5002, SG 원격 명령의 5025, SG를 PC 안에서 시험할 때 쓰는 5100–5199와 겹치지 않게 정함 |
-| 접속을 받는 주소 | `ref_server.py`의 기본은 127.0.0.1(같은 기기에서만). 다른 기기에서 접속하려면 `--pc-bind 0.0.0.0`. 이때는 같은 망의 누구나 인증 없이 결과를 볼 수 있음 |
+| 접속을 받는 주소 | `ref_server.py`의 기본은 127.0.0.1(같은 기기에서만). 다른 기기에서 접속하려면 `--pc-bind`에 젯슨의 주소를 줌. USB로 이은 PC면 `192.168.55.1`. 랜 주소나 `0.0.0.0`(모든 망)을 주면 그 망의 누구나 인증 없이 결과를 볼 수 있음 |
 | 동시 접속 | 하나. 새로 접속하면 앞의 접속을 닫음. 받는 쪽은 끊기면 다시 접속하므로, 화면 둘을 띄우면 서로 끝없이 밀어냄. 하나만 띄움 |
 | 접속하는 때 | 아무 때나. 새 접속은 늘 메시지의 머리부터 받음. 이미 지나간 결과는 다시 보내지 않음 |
 | 끊음 | 어느 쪽이 먼저 닫아도 됨. PC가 보내는 쪽만 닫아도(half-close) 끊은 것으로 봄. 접속이 닫힐 때 메시지가 중간에서 잘릴 수 있으므로, 받는 쪽은 다 오지 않은 메시지를 버림 |

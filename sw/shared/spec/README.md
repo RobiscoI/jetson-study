@@ -1,7 +1,7 @@
-# 스펙트럼 결과: 형식, 기준 계산, 시험용 보내는 프로그램
+# 스펙트럼 결과: 형식, 기준 계산, 보내는 프로그램
 
 보드에서 받은 IQ의 **모든 프레임**을 FFT하고, 합친 결과만 PC로 보내는 길의 Python 쪽입니다.
-젯슨의 GPU 프로그램을 만들기 전에 길을 먼저 잇고, 나중에 GPU 결과가 맞는지 견줄 기준으로 씁니다.
+보내는 프로그램 `ref_server.py`는 계산을 CPU(numpy)와 젯슨의 GPU 가운데 고릅니다. CPU 쪽 계산은 GPU 결과가 맞는지 견주는 기준이기도 합니다.
 
 ```text
 보드(모의 보드) ──IQ, 팀 ICD(TCP 5000)──► ref_server.py ──결과 SPF1(TCP 5300)──► PC 화면
@@ -16,7 +16,7 @@
 | --- | --- |
 | `specframe.py` | 결과 형식 SPF1을 만들고(`pack`) 읽습니다(`unpack`, 소켓에서 온 조각을 잇는 `Parser`) |
 | `allframes.py` | 기준 계산 `AllFrames`. 블록을 넣으면(`push`) 만들 수 있는 프레임을 모두 FFT해 쌓고, 꺼내면(`take`) 평균과 최대 유지를 dBFS로 줍니다. numpy, 배정밀도 |
-| `ref_server.py` | 시험용 보내는 프로그램. 보드에 접속해 받고, 위 둘로 계산해 PC로 보냅니다 |
+| `ref_server.py` | 보내는 프로그램. 보드에 접속해 받고, 모든 프레임을 계산해 PC로 보냅니다. `--compute cpu`는 위의 `allframes.py`, `--compute gpu`는 젯슨의 GPU 라이브러리([`sw/jetson/spec-gpu`](../../jetson/spec-gpu/README.md))로 계산합니다 |
 | `tests/test_*.py` | 단위 시험 |
 | `tests/e2e_check.py` | 모의 보드, 보내는 프로그램, PC 자리를 이어 초당 장 수와 데이터량을 재는 스크립트 |
 
@@ -59,6 +59,26 @@ SPECREF {"frames_done": ..., "samples_dropped": 0, "samples_lost": 0, ...}
 
 보드가 아직 없으면 `SPEC_BOARD_LOST TimeoutError: timed out` 같은 줄이 나옵니다. 보드를 띄우면 스스로 이어집니다.
 
+## 젯슨에서 GPU로 띄우기
+
+먼저 [`sw/jetson/spec-gpu/README.md`](../../jetson/spec-gpu/README.md)의 "젯슨으로 옮기고 빌드하기"를 한 번 합니다. 그다음 PC에서:
+
+```bash
+ssh -t <대상> 'cd ~/jetson-study && python3 sw/shared/spec/ref_server.py --compute gpu --board-host <보드 주소> --fc 2437000000 --fs 25600000 --pc-bind 192.168.55.1 --status-s 1'
+```
+
+- `--pc-bind 192.168.55.1`은 USB로 이은 PC만 접속하게 합니다. 유선 랜의 PC에서 보려면 젯슨의 그 랜 주소나 `0.0.0.0`을 줍니다. 그때는 같은 망의 누구나 결과를 볼 수 있습니다.
+- `ssh`에 **`-t`를 꼭 줍니다.** 그래야 Ctrl+C가 전해지고, PC의 `ssh`가 갑자기 끝나도 보드에 STOP을 보내고 끝납니다. USB 케이블이 뽑힌 경우는 확인하지 않았습니다. `-t` 없이 띄웠다가 끊기면 젯슨에서 계속 돌며 보드와 포트 5300을 잡고 있습니다. 그때는 `ssh <대상> 'pkill -f ref_server.py'`로 끝냅니다(보드에 STOP을 보내고 끝남).
+- SSH가 끊겨도 계속 돌게 하려면 젯슨에서 `nohup python3 … > spec.log 2>&1 &`로 띄웁니다.
+
+`--status-s 1`이면 1초마다 이런 줄이 나옵니다.
+
+```text
+SPEC_STATUS state=receiving pc=yes rx_msps=25.56 frames_per_s=12480 results_per_s=20.0 late_ms_max=53.2 queue_max=2/64 lost=0 dropped=0 seq_errors=0 results_dropped=0
+```
+
+`rx_msps`가 `--fs`와 비슷하고 `lost`와 `dropped`가 늘지 않으면 됩니다. `late_ms_max`는 결과의 첫 샘플이 도착한 뒤 보낼 때까지의 시간이라 결과 하나의 길이(50 ms)보다 큽니다. 25.6 MS/s에서 밀리지 않으면 53 ms 안팎이고, 샘플 속도가 낮으면 더 큽니다(2.56 MS/s에서 66–70 ms). 갑자기 커지면 계산이 밀린 것입니다. `rx_msps`, `frames_per_s`, `results_per_s`, `late_ms_max`, `queue_max`는 앞 줄 뒤로의 값이고 나머지는 시작한 뒤로의 누적입니다. 터미널에서 Ctrl+S로 화면을 멈춰 두지 않습니다. 오래 두면 이 줄을 적지 못해 계산이 밀립니다.
+
 받아서 그리는 PC 화면은 [`sw/host/spectrum-ui`](../../host/spectrum-ui/README.md)입니다: `sw\host\spectrum-ui\run_specui.cmd --host 127.0.0.1`
 
 ## 자주 쓰는 옵션
@@ -67,19 +87,21 @@ SPECREF {"frames_done": ..., "samples_dropped": 0, "samples_lost": 0, ...}
 | --- | --- | --- |
 | `--board-host`, `--board-port` | 보드(모의 보드)의 주소와 포트 | 127.0.0.1, 5000 |
 | `--fc`, `--fs`, `--bw` | 중심 주파수, 샘플 속도, RF 대역폭(Hz). `--bw`를 주지 않으면 fs ÷ 1.28(팀 기준) | 2437 MHz, 2.56 MS/s |
+| `--compute` | `cpu`(numpy) 또는 `gpu`(젯슨의 GPU 라이브러리) | cpu |
 | `--nfft`, `--overlap` | FFT 크기(1024, 4096, 16384)와 겹침(0, 50, 75 %) | 4096, 50 |
 | `--period-ms` | 결과 하나에 합치는 신호의 길이 | 50 |
 | `--ch-mask`, `--channel` | 받을 채널(1, 2, 3 = 둘 다)과 계산할 채널 하나 | 1, 받는 첫 채널 |
 | `--full-scale` | 0 dBFS로 볼 값. 보드 2048, MATLAB SG 32767 | 2048 |
-| `--pc-bind`, `--pc-port` | PC의 접속을 받을 주소와 포트. 다른 기기에서 접속하려면 `--pc-bind 0.0.0.0` | 127.0.0.1, 5300 |
+| `--pc-bind`, `--pc-port` | PC의 접속을 받을 주소와 포트. 다른 기기에서 접속하려면 이 기기의 주소(USB로 이은 PC면 192.168.55.1)를 줌. 0.0.0.0이면 모든 망 | 127.0.0.1, 5300 |
 | `--duration` | 이 시간(초) 뒤에 스스로 끝냄. 0이면 Ctrl+C까지 | 0 |
+| `--status-s` | 이 간격(초)마다 지금 상태를 한 줄 적음. 0이면 적지 않음 | 0 |
 
 끝나는 값:
 
 | 값 | 뜻 |
 | --- | --- |
 | 0 | 끝내라고 해서 끝냄, 또는 보드가 스스로 정상으로 끝냄. 보드와 끊긴 채였어도 샘플을 받은 적이 있으면 0이므로, 끊겼는지는 `SPEC_BOARD_LOST` 줄로 봅니다 |
-| 1 | 이 프로그램의 오류. 포트를 열지 못했을 때도 1 |
+| 1 | 이 프로그램의 오류. 포트를 열지 못했을 때, GPU 라이브러리를 열지 못했거나(`SPEC_GPU_FAILED` 줄) 계산하다 GPU 오류가 났을 때도 1 |
 | 2 | 보드가 CONFIG나 START를 거절함. 틀린 옵션도 2 |
 | 3 | 샘플을 하나도 받지 못함 |
 | 4 | 보드가 장애로 끝냄(ACK(STOP)의 `status`가 0이 아님) |
@@ -100,10 +122,12 @@ MATLAB SG를 보드 대신 쓰려면 `--fs 2000000 --full-scale 32767`을 줍니
 | `frames_done` | 계산한 프레임. 끊김이 없으면 `(samples_in − nfft) ÷ hop`의 몫 + 1 | 셈과 같음 |
 | `seq_errors` | ICD의 순번(`seq`)이 이어지지 않거나 샘플 번호(`first_sample`)가 뒤로 간 횟수 | 0 |
 | `samples_unused` | 끊긴 자리에서 프레임을 못 채우고 버린 샘플 | 0 |
+| `queue_max`, `queue_blocks` | 계산을 기다린 DATA가 가장 많았을 때의 수와, 대기열에 넣을 수 있는 수 | `queue_max`가 훨씬 작음 |
 | `cpu_s`, `elapsed_s` | 쓴 CPU 시간과 걸린 시간. 나누면 코어 하나를 얼마나 썼는지 나옴 | |
 
 ## 한계
 
-- 계산이 numpy(CPU)라 25.6 MS/s를 따라가는 것이 목표가 아닙니다. 2.56, 5.12 MS/s에서 씁니다. 25.6 MS/s는 GPU 라이브러리(`gpu-fft`)로 합니다.
+- `--compute cpu`는 numpy라 25.6 MS/s를 따라가는 것이 목표가 아닙니다. 2.56, 5.12 MS/s에서 씁니다. 25.6 MS/s는 `--compute gpu`로 합니다.
+- `--compute gpu`로 25.6 MS/s를 받는 것은 **DATA 하나가 65,536샘플일 때** 확인했습니다(Jetson Orin Nano Super, 합성, 60초). DATA의 크기는 이 프로그램이 `--pkt-samples`로 요청하고 기본이 65,536입니다. 줄이면 처리할 개수가 늘어 못 따라갑니다. 25.6 MS/s에서 4,096샘플씩이면 받은 것의 70 %를 버렸습니다. 16,384샘플은 버린 것이 없었지만 CPU 코어를 0.94개 쓰고 대기열이 35/64까지 찼습니다(둘 다 20초 한 번).
 - 실제 보드와 이어 보지 않았습니다. `fw_board.py`로 통과한 결과는 "보드에서 됨"이 아닙니다.
 - Jetson Nano 2GB: Nano 미확인.

@@ -1,7 +1,7 @@
 # specgpu: 모든 프레임을 GPU로 FFT하는 라이브러리
 
 보드에서 받은 IQ의 **모든 프레임**을 Jetson Orin의 GPU(CUDA의 cuFFT)로 FFT하고, 평균과 최대 유지로 합치는 라이브러리 `libspecgpu.so`와
-그 속도를 재는 프로그램입니다. 받기와 보내기는 들어 있지 않습니다. 이 라이브러리로 보드에서 받아 PC로 보내는 프로그램은 다음 순서(`spec-link` 뒷부분)에서 만듭니다.
+그 속도를 재는 프로그램입니다. 받기와 보내기는 들어 있지 않습니다. 이 라이브러리로 보드에서 받아 PC로 보내려면 [`sw/shared/spec/ref_server.py --compute gpu`](../../shared/spec/README.md#젯슨에서-gpu로-띄우기)를 씁니다.
 
 ```text
 int16 IQ 블록 ─sg_push─► [꼬리 | 새 샘플] ─► 창 곱하기 ─► cuFFT 묶음 ─► 칸마다 합·최댓값 ─sg_take─► 평균, 최대 유지(dBFS)
@@ -18,6 +18,7 @@ int16 IQ 블록 ─sg_push─► [꼬리 | 새 샘플] ─► 창 곱하기 ─�
 | `src/specgpu.cu` | 라이브러리 본체 |
 | `src/bench_main.cpp` | 속도 재는 프로그램 `specgpu_bench` |
 | `python/specgpu.py` | Python에서 부르는 감싸개(`ctypes`) |
+| `python/gpuframes.py` | 샘플 번호와 끊김까지 세어 기준 구현 `AllFrames`와 같은 모양으로 쓰게 한 것. `ref_server.py`가 씁니다 |
 | `python/bench_cpu.py` | 같은 블록, 주기, 입력으로 CPU의 numpy 기준 구현을 재는 프로그램. 배정밀도이고 빠르게 만든 것이 아니므로 CPU의 한계를 뜻하지 않습니다 |
 | `tests/` | 단위 시험. `compare.py`는 혼자 돌리면 기준 구현과의 차이를 표로 낼 JSON 줄을 냅니다 |
 | `build.sh`, `CMakeLists.txt` | 빌드 |
@@ -52,7 +53,7 @@ ssh <대상> 'bash ~/jetson-study/sw/jetson/spec-gpu/build.sh'
 python3 -m unittest discover -s sw/jetson/spec-gpu/tests -v
 ```
 
-마지막에 `OK`가 나오면 통과입니다. 35초쯤 걸립니다. 라이브러리를 빌드하지 않는 PC에서는 GPU 시험을 건너뛰고 `bench_cpu.py`의 시험만 돕니다.
+마지막에 `OK`가 나오면 통과입니다. 40초쯤 걸립니다. 도중에 나오는 `NvMapMemAllocInternalTagged … error 12`는 메모리가 모자랄 때를 일부러 만드는 시험의 것이라 괜찮습니다. 라이브러리를 빌드하지 않는 PC에서는 GPU가 필요한 시험을 건너뛰고, `gpuframes.py`와 `ref_server.py --compute gpu`의 시험은 GPU 자리에 numpy 흉내를 넣어 돕니다.
 
 ## 속도 재기
 
