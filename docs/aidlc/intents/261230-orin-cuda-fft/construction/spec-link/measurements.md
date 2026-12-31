@@ -159,7 +159,7 @@ python sw/shared/spec/tests/e2e_check.py --nfft 16384 --period-ms 150 --seconds 
 
 # 뒷부분 (순서 5): Orin에서 GPU로 계산해 보내기
 
-- 설계: [`design.md`](design.md)의 "바뀐 계획: Python으로 먼저 잇는다"(2026-12-31. 사용자의 "알아서 권장안으로 진행해줘"로 적용. 사용자 확인 전)
+- 설계: [`design.md`](design.md)의 "바뀐 계획: Python으로 먼저 잇는다"(2026-12-31. 2027-01-01 사용자 승인)
 - 잰 프로그램: `sw/shared/spec/ref_server.py --compute gpu`(Python. 계산은 `libspecgpu.so`)
 - 실행 위치: **Jetson Orin Nano Super**. PC 화면이 받는 시험은 USB 네트워크로 작업용 PC와 이었다. **Nano 미확인.**
 - 입력: 모두 **합성**이다(모의 보드 `fw_board.py`의 톤). 실제 보드와 실제 전파는 없다.
@@ -167,7 +167,7 @@ python sw/shared/spec/tests/e2e_check.py --nfft 16384 --period-ms 150 --seconds 
 
 ## 결론
 
-**Python이 25.6 MS/s를 따라가므로 C++ 실행 파일은 만들지 않는다**(계획의 판정 규칙. 사용자 확인 전). 60초 세 번에서 버린 샘플 0, 계산한 프레임 = 기대값, 늦음 중앙값 52.6–52.7 ms였다.
+**Python이 25.6 MS/s를 따라가므로 C++ 실행 파일은 만들지 않는다**(계획의 판정 규칙). 60초 세 번에서 버린 샘플 0, 계산한 프레임 = 기대값, 늦음 중앙값 52.6–52.7 ms였다.
 확인한 조건은 1채널, DATA 65,536샘플(`--pkt-samples`의 기본값), 모의 보드가 Orin 안에 있을 때다. DATA를 4,096샘플로 요청하면 25.6 MS/s에서 받은 샘플의 70 %를 버렸다(T7).
 
 ## 환경
@@ -316,7 +316,7 @@ python -m specui --no-gui --duration 20                         # 네 번
 | 요구사항 | 결과 | 판정 |
 | --- | --- | --- |
 | FR-06 (계수기) | T6: 60초에서 프레임 = 기대값, 버린 샘플 0 | 통과(Orin, 합성) |
-| FR-08 (보드에서 받아 GPU로 계산) | T5, T6, T9, T10 | 통과(Orin, 합성). C++ 실행 파일이 아니라 Python 프로그램이다(가정 A-05가 바뀜. 사용자 확인 전) |
+| FR-08 (보드에서 받아 GPU로 계산) | T5, T6, T9, T10 | 통과(Orin, 합성). C++ 실행 파일이 아니라 Python 프로그램이다(가정 A-05가 바뀜) |
 | FR-09 (결과 형식) | T5, T8. 보내는 코드는 앞부분과 같은 `specframe.py` | 통과(Orin → PC, 합성) |
 | FR-10 (PC가 없거나 느려도 계속) | T8: 다섯 번 켰다 껐다 하는 동안 빠진 샘플 0. 느린 PC는 T5의 단위 시험 | 통과(Orin, 합성) |
 | FR-11 (PC 화면) | T8, T9 | 통과(Orin → PC, 합성) |

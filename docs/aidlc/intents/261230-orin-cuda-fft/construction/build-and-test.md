@@ -36,7 +36,7 @@ Orin에서 지금 쓰는 폴더를 덮지 않으려고 홈 폴더만 새 폴더�
 | FR-05 GPU 라이브러리 | `gpu-fft` | 단위 시험(Orin) | 통과. 정확도는 NFR-01의 예외를 포함 | `gpu-fft` T1, T5 |
 | FR-06 계수기 | `gpu-fft`, `spec-link` | 60초 실행(Orin) | 통과 | `spec-link` T6 |
 | FR-07 속도 재는 프로그램 | `gpu-fft` | 실행(Orin) | 통과 | `gpu-fft` T2 |
-| FR-08 보드에서 받아 GPU로 계산 | `spec-link` | 60초 실행(Orin), PC의 모의 보드와 이음 | 통과. C++가 아니라 Python 프로그램(사용자 확인 전) | `spec-link` T6, T9 |
+| FR-08 보드에서 받아 GPU로 계산 | `spec-link` | 60초 실행(Orin), PC의 모의 보드와 이음 | 통과. C++가 아니라 Python 프로그램 | `spec-link` T6, T9 |
 | FR-09 결과 형식 | `spec-link` | 단위 시험, Orin → PC | 통과 | `spec-link` T1, T5, T8 |
 | FR-10 PC가 없거나 느려도 계속 | `spec-link` | Orin → PC | 통과. 화면을 다섯 번 켰다 껐고 빠진 샘플 0 | `spec-link` T8 |
 | FR-11 PC 화면 | `pc-ui` | 작업용 PC, Orin → PC | 통과. 표시기와 두 창을 나란히 놓고 본 것은 아님 | `pc-ui` 기록, `spec-link` T8·T9 |
