@@ -266,7 +266,7 @@ classdef tSgApp < matlab.uitest.TestCase
             tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().State == "전송 중", 3));
             s = app.statusSnapshot();
             tc.verifyEqual(string(c.State.Text), "전송 중");
-            tc.verifyEqual(s.Config, app.Board.Config);
+            tc.verifyEqual(s.Config, sdrp.unpackConfig(tc.configPayload()));
             tc.verifyEqual(tc.configLabels(c), ["915.000000 MHz", "250,000 S/s", "RX1", "0.200 MHz", "manual 0 dB", "1,000"]);
             tc.verifyEqual(s.Rf, "켜짐(출력 0: 대역 밖)");
             tc.verifyEqual(s.OutOfBand, "수신 대역 밖: RF − 중심 = +1.000 MHz, 대역 ± 0.125 MHz");
@@ -388,7 +388,7 @@ classdef tSgApp < matlab.uitest.TestCase
             client = tc.connect(app);
             source.FailCount = 3;
             tc.startStreaming(app, client);
-            tc.verifyTrue(tc.waitUntil(@() app.Board.Stats.streamSamples > 0, 5), "오류 뒤에도 timer가 돌아 샘플을 만든다");
+            tc.verifyTrue(tc.waitUntil(@() app.statusSnapshot().SentSamples > 0, 5), "오류 뒤에도 timer가 돌아 샘플을 만든다");
             s = app.statusSnapshot();
             tc.verifyFalse(s.Halted);
             tc.verifyEqual(s.State, "전송 중");
@@ -483,39 +483,55 @@ classdef tSgApp < matlab.uitest.TestCase
         function idleClientIsClosedAfterTenSeconds(tc)
             % 표시기 역할의 클라이언트가 START 뒤 읽지 않으면, 보낸 샘플 수가 마지막으로 늘어난 뒤 10.0–10.3초에
             % 보드가 연결을 닫고 "대기"로 돌아간다(알림 "무응답 10초: 연결을 닫음"). 그동안 TimerFcn 한 번의 시간은
-            % 0.2초 이하(화면이 반응함). 이 시험은 0.01초마다 살펴 실제 간격의 위·아래 한계를 잰다(정밀한 확인은
-            % tVirtualBoard/idleCloseAfterTenSeconds). 창을 숨긴다: 보이는 창은 pause 동안 그리느라 살피는 간격이
-            % 벌어진다(개발 확인 pc-run-app09의 new1에서 한계의 폭 0.35 s). 조작이 없는 시험이라 숨겨도 된다.
+            % 0.2초 이하(화면이 반응함). 이 시험은 statusSnapshot()으로 timer 한 주기(0.05초)마다 살펴 실제 간격의
+            % 위·아래 한계를 잰다(정밀한 확인은 tVirtualBoard/idleCloseAfterTenSeconds). 창을 숨긴다: 보이는 창은 pause
+            % 동안 그리느라 살피는 간격이 벌어진다(개발 확인 pc-run-app09의 new1에서 한계의 폭 0.35 s). 조작이 없는
+            % 시험이라 숨겨도 된다.
+            % 상태는 부른 때와 돌아온 때 사이에 계산되므로 두 시각을 모두 적는다. 새로 띄운 MATLAB의 첫 전송에서는 START
+            % 직후 1초 넘게 멈칫해, 첫 줄부터 보낸 수가 다 차 있기도 하다. 그때는 START를 보내기 전(0초)을 아래쪽으로 쓴다.
             [app, c] = tc.openApp("Visible", false);
+            t = timerfindall("Name", "SgApp");
+            tc.assertNumElements(t, 1);
             raw = tc.connectRaw(app);
-            tc.startRaw(app, raw);
-            ticksBefore = numel(app.TickDurations);
-            rows = zeros(0, 3);         % [시각, 보낸 샘플 수, 대기인가]
+            raw.sendCommand(sdrp.Type.Config, 0, tc.configPayload());
+            tc.verifyRawAck(raw, 0, sdrp.Type.Config);
             began = tic;
-            while toc(began) < 15
-                pause(0.01);
-                rows(end + 1, :) = [toc(began), app.Board.Stats.streamSamples, app.Board.State == "idle"]; %#ok<AGROW>
-                if rows(end, 3)
+            raw.sendCommand(sdrp.Type.Start, 1, typecast(uint32(0), 'uint8'));
+            tc.verifyRawAck(raw, 1, sdrp.Type.Start);
+            ticksBefore = t.TasksExecuted;
+            rows = zeros(0, 4);         % [부른 시각, 돌아온 시각, 보낸 샘플 수, 대기인가]
+            while toc(began) < 17
+                asked = toc(began);
+                s = app.statusSnapshot();
+                rows(end + 1, :) = [asked, toc(began), s.SentSamples, s.BoardState == "idle"]; %#ok<AGROW>
+                if rows(end, 4)
                     break
                 end
             end
-            closeRow = find(rows(:, 3), 1);
-            tc.assertNotEmpty(closeRow, "15초 안에 닫지 않음");
-            final = rows(closeRow - 1, 2);
+            closeRow = find(rows(:, 4), 1);
+            tc.assertNotEmpty(closeRow, "17초 안에 닫지 않음");
+            final = rows(closeRow - 1, 3);
             tc.assertGreaterThan(final, 0);
-            firstFinal = find(rows(:, 2) == final, 1);
-            upper = rows(closeRow, 1) - rows(max(firstFinal - 1, 1), 1);    % 실제 간격 이상
-            lower = rows(closeRow - 1, 1) - rows(firstFinal, 1);            % 실제 간격 이하
-            ticks = app.TickDurations(ticksBefore + 1:end);
-            tc.log(1, sprintf("간격 %.3f–%.3f s(살핀 간격 최대 %.3f s), TimerFcn %d번 최대 %.4f s", lower, upper, ...
-                max(diff(rows(:, 1))), numel(ticks), max(ticks)));
-            tc.verifyGreaterThanOrEqual(upper, 10.0);
-            tc.verifyLessThanOrEqual(lower, 10.3);
-            tc.verifyLessThanOrEqual(max(ticks), 0.2, "TimerFcn 한 번 0.2초 이하");
+            firstFinal = find(rows(:, 3) == final, 1);
+            growing = 0;                % 보낸 수가 아직 늘던 때(그 뒤에 마지막으로 늘었다)
+            if firstFinal > 1
+                growing = rows(firstFinal - 1, 1);
+            end
+            upper = rows(closeRow, 2) - growing;                    % 실제 간격 이상
+            lower = rows(closeRow - 1, 1) - rows(firstFinal, 2);    % 실제 간격 이하
             s = app.statusSnapshot();
             tc.verifyEqual(s.State, "대기");
             tc.verifyEqual(string(c.State.Text), "대기");
             tc.verifyTrue(endsWith(s.Notes(end), "무응답 10초: 연결을 닫음"), "알림: " + s.Notes(end));
+            % TickDurations는 timer가 도는 동안 바뀌므로 SG를 닫은 뒤에, START 뒤에 돈 주기 수(timer가 셈)만큼 읽는다.
+            tickCount = t.TasksExecuted - ticksBefore;
+            app.close();
+            ticks = app.TickDurations(max(1, end - tickCount + 1):end);
+            tc.log(1, sprintf("간격 %.3f–%.3f s(살핀 간격 최대 %.3f s, 첫 줄 %.3f s), TimerFcn %d번 최대 %.4f s", ...
+                lower, upper, max(diff(rows(:, 2))), rows(1, 2), numel(ticks), max(ticks)));
+            tc.verifyGreaterThanOrEqual(upper, 10.0);
+            tc.verifyLessThanOrEqual(lower, 10.3);
+            tc.verifyLessThanOrEqual(max(ticks), 0.2, "TimerFcn 한 번 0.2초 이하");
         end
 
         function lagLineAppearsAndClears(tc)
@@ -540,7 +556,7 @@ classdef tSgApp < matlab.uitest.TestCase
                     appeared = toc(began);
                 end
             end
-            % 화면 칸은 0.25초마다 갱신하고 statusSnapshot()은 부를 때 계산하므로 같은 때의 글자를 맞대지 않는다
+            % 화면 칸은 0.25초마다 갱신하고 statusSnapshot()은 다음 주기에 계산하므로 같은 때의 글자를 맞대지 않는다
             % (pc-run-app14의 대조 사본에서 "밀림 0.2 s"와 "밀림 0.3 s"로 어긋남). 멈춘 끝에는 줄이 보여야 한다.
             tc.verifyTrue(startsWith(string(c.Lag.Text), "밀림 "), "상태 칸의 밀림 줄: " + string(c.Lag.Text));
             tc.verifyGreaterThan(c.Lag.FontColor(1), c.Lag.FontColor(3) + 0.5, "주황");
@@ -548,12 +564,11 @@ classdef tSgApp < matlab.uitest.TestCase
             cleared = NaN;
             began = tic;
             while toc(began) < 10
-                got = [got, raw.poll()]; %#ok<AGROW>
-                pause(0.02);
-                if isnan(caught) && app.Board.Stats.lagSeconds < 0.1
+                got = [got, tc.drain(raw)]; %#ok<AGROW>
+                s = app.statusSnapshot();
+                if isnan(caught) && s.LagSeconds < 0.1
                     caught = toc(began);
                 end
-                s = app.statusSnapshot();
                 if ~isnan(caught) && s.Lag == ""
                     cleared = toc(began);
                     break
@@ -571,6 +586,202 @@ classdef tSgApp < matlab.uitest.TestCase
             tc.verifyEqual([got.seq], 2:numel(got) + 1, "seq가 이어짐");
             n = [got.nSamples];
             tc.verifyEqual([got.firstSample], [0, cumsum(n(1:end - 1))], "first_sample이 이어짐");
+        end
+
+        %% statusSnapshot과 timer (작업 261230-sg-matlab-crash)
+        function snapshotIsTakenByTimer(tc)
+            % FR-01: 전송 중의 statusSnapshot()은 부른 쪽이 아니라 SG의 timer가 계산한다. 그래서 한 번에 timer 한 주기를
+            % 기다린다. 주기를 0.2초로 늘려 띄우면 6번에 5주기(1초) 넘게 걸린다. 부른 쪽이 바로 계산하면 훨씬 빨리 끝난다.
+            [app, ~] = tc.openApp("Period", 0.2);
+            raw = tc.connectRaw(app);
+            tc.startRaw(app, raw);
+            app.statusSnapshot();                       % timer의 주기에 맞춘다
+            began = tic;
+            for k = 1:6
+                s = app.statusSnapshot();
+            end
+            seconds = toc(began);
+            tc.log(1, sprintf("주기 0.2초에서 statusSnapshot() 6번: %.3f s", seconds));
+            tc.verifyGreaterThanOrEqual(seconds, 1.0, "6번에 5주기 넘게 걸림");
+            tc.verifyEqual(s.BoardState, "streaming");
+        end
+
+        function snapshotWaitsForLateTimer(tc)
+            % FR-01: SG의 timer가 돌고 있으면(Running "on") 늦더라도 부른 쪽이 직접 계산하지 않고 답을 기다린다. 콜백이
+            % 몰리면 MATLAB의 모든 timer가 0.3–0.9초 함께 멈추는 구간이 있는데(2026-12-30), 그 사이에 직접 계산하면 다시
+            % 도는 timer와 겹칠 수 있다.
+            app = tc.openLateApp(1);
+            [s, seconds] = timedSnapshot(app);
+            tc.log(1, sprintf("timer가 1초 늦을 때 statusSnapshot(): %.3f s", seconds));
+            tc.verifyGreaterThanOrEqual(seconds, 0.9, "늦은 timer의 답을 기다림");
+            tc.verifyLessThanOrEqual(seconds, 2, "답이 오면 바로 돌아옴");
+            tc.verifyEqual(app.SnapshotTimeouts, 0, "직접 계산하지 않음");
+            tc.verifyEqual(s.State, "대기");
+        end
+
+        function snapshotGivesUpAtLimit(tc)
+            % FR-03: SG의 timer가 켜져 있는데(Running "on") 끝내 답하지 않아도 멈춰 서지 않는다. 쉬는 횟수의 한도 뒤에 바로
+            % 계산해 돌아오고, 겹칠 수 있는 길이므로 그 횟수를 SnapshotTimeouts에 남긴다.
+            app = tc.openLateApp(60);
+            tc.verifyEqual(app.SnapshotTimeouts, 0);
+            [s, seconds] = timedSnapshot(app);
+            tc.log(1, sprintf("답하지 않는 timer: statusSnapshot() %.3f s", seconds));
+            tc.verifyEqual(s.State, "대기");
+            tc.verifyEqual(app.SnapshotTimeouts, 1);
+            tc.verifyGreaterThanOrEqual(seconds, 1.9, "한도까지 기다림(5 ms 넘게 400번)");
+            tc.verifyLessThanOrEqual(seconds, 10, "멈춰 서지 않음");
+        end
+
+        function statusSnapshotDuringStreaming(tc)
+            % FR-01: 전송 중에 statusSnapshot()을 쉬지 않고 불러도 오류가 없고 전송이 이어진다. timer 콜백은 실행 중인
+            % 코드의 문장 사이에도 끼어든다. 부른 쪽이 바로 계산하던 때에는 앞쪽이 읽는 구조체 속성을 콜백이 바꿔, 있어야
+            % 할 필드가 없다는 오류(MATLAB:nonExistentField)나 MATLAB의 접근 위반이 가끔 났다(2026-12-05). SG의 timer를
+            % 20 ms로 돌리고, 시험 쪽 timer(콜백에서 statusSnapshot(), 끝나고 5 ms 뒤에 다시)를 더해 겹칠 기회를 늘린다.
+            % 콜백이 MATLAB을 다 쓰면 앞쪽이 거의 부르지 못해 시험이 되지 않는다. 그래서 창을 숨기고(그리는 시간을 뺌) 시험 쪽
+            % timer에 쉬는 틈을 둔다. 2026-12-05의 모양(10 ms, 1 ms마다, 창 보임)은 작업 261230-sg-matlab-crash에서 따로 쟀다.
+            [app, ~] = tc.openApp("Period", 0.02, "Visible", false);
+            raw = tc.connectRaw(app);
+            tc.startRaw(app, raw);
+            other = timer("Name", "tSgApp-snapshot", "ExecutionMode", "fixedSpacing", "Period", 0.005, ...
+                "UserData", struct("Calls", 0, "Errors", strings(1, 0)), ...
+                "TimerFcn", @(src, ~) countSnapshot(src, app));
+            tc.addTeardown(@delete, other);
+            tc.addTeardown(@stop, other);
+            start(other);
+            calls = 0;
+            errors = strings(1, 0);
+            began = tic;
+            while toc(began) < 4
+                try
+                    app.statusSnapshot();
+                catch err
+                    errors(end + 1) = string(err.identifier); %#ok<AGROW>
+                end
+                calls = calls + 1;
+                if mod(calls, 5) == 0
+                    tc.drain(raw);                      % 받는 쪽도 계속 읽어야 SG가 블록을 계속 만든다
+                end
+            end
+            stop(other);
+            try
+                s = app.statusSnapshot();
+            catch err
+                errors(end + 1) = string(err.identifier);
+                s = struct("BoardState", "", "Rate1", NaN, "Notes", "statusSnapshot 실패");
+            end
+            fromTimer = other.UserData;
+            errors = [errors, fromTimer.Errors];
+            tc.log(1, sprintf("statusSnapshot: 시험 %d번, 시험 쪽 timer %d번(4초). 오류 %d번 %s", calls, ...
+                fromTimer.Calls, numel(errors), strjoin(unique(errors), " ")));
+            tc.verifyEmpty(errors, "statusSnapshot 오류");
+            tc.verifyEmpty(s.Notes(contains(s.Notes, "오류(")), "SG timer 쪽 오류 없음");
+            tc.verifyEqual(app.SnapshotTimeouts, 0, "SG의 timer가 도는 동안 앞쪽이 직접 계산한 적 없음");
+            tc.assumeGreaterThanOrEqual(calls, 10, "PC가 바빠 앞쪽이 거의 부르지 못했으므로 겹침 시험이 되지 못함");
+            tc.verifyEqual(s.BoardState, "streaming");
+            tc.verifyFalse(isnan(s.Rate1), "전송 속도를 계산함");
+        end
+
+        function snapshotReturnsWhereverCalled(tc)
+            % FR-03: 어디서 불러도 1초 안에 맞는 값을 받는다: 앞쪽 코드(전송 중), 다른 timer의 콜백(콜백끼리는 겹치지
+            % 않아 그 안에서 SG의 timer를 기다리면 답이 오지 않는다), SG의 timer가 오류로 멈춘 뒤, 포트를 열지 못한 때.
+            source = FailingSignalSource(SgSettings());
+            [app, ~] = tc.openApp("Source", source);
+            client = tc.connect(app);                   % 늘 받아 두는 tcpclient(받지 않으면 신호원을 부르지 않는다)
+            tc.startStreaming(app, client);
+            [s, seconds] = timedSnapshot(app);
+            tc.verifyEqual(s.State, "전송 중", "앞쪽 코드");
+
+            other = timer("Name", "tSgApp-snapshot", "TimerFcn", @(src, ~) storeSnapshot(src, app));
+            tc.addTeardown(@delete, other);
+            start(other);                               % 한 번만 돈다
+            tc.assertTrue(tc.waitUntil(@() string(other.Running) == "off", 5));
+            fromTimer = other.UserData;
+            tc.assertNotEmpty(fromTimer, "다른 timer의 콜백에서 받지 못함");
+            tc.verifyEqual(fromTimer.State, "전송 중", "다른 timer의 콜백");
+
+            source.FailCount = Inf;                     % 같은 오류가 10번 이어지면 SG의 timer가 멈춘다
+            tc.assertTrue(tc.waitUntil(@() app.statusSnapshot().Halted, 5));
+            [s, seconds(end + 1)] = timedSnapshot(app);
+            tc.verifyEqual(s.State, "멈춤: 오류", "timer가 멈춘 뒤");
+            app.close();
+
+            [port, ~] = tc.blockPort([]);
+            app = SgApp("BindAddress", "127.0.0.1", "Port", port, "ScpiPort", 0, "Visible", false);
+            tc.addTeardown(@() app.close());
+            app.Verbose = false;
+            [~, first] = timedSnapshot(app);            % 띄운 직후의 첫 번에는 창을 만드는 시간이 섞인다(적기만 한다)
+            [s, seconds(end + 1)] = timedSnapshot(app);
+            tc.verifyEqual(s.State, "포트 열기 실패", "포트를 열지 못한 때");
+            tc.log(1, sprintf("statusSnapshot(): 앞쪽 %.3f s, 멈춘 뒤 %.3f s, 포트 없음 %.3f s(띄운 직후의 첫 번 %.3f s), " + ...
+                "다른 timer의 콜백 %.3f s", seconds, first, fromTimer.Seconds));
+            tc.verifyLessThanOrEqual([seconds, fromTimer.Seconds], 1, "1초 안(FR-03)");
+        end
+
+        function snapshotInsideAnotherCallback(tc)
+            % FR-03: 답을 기다리는 동안 timer가 아닌 콜백(afterEach)이 끼어들어 또 statusSnapshot()을 불러도, 바깥과 안쪽이
+            % 모두 1초 안에 값을 받는다. 주기를 0.5초로 늘려 기다리는 동안 콜백이 끼어들게 한다.
+            [app, ~] = tc.openApp("Period", 0.5);
+            fetchOutputs(parfeval(backgroundPool, @() 1, 1));       % 배경 풀을 먼저 띄운다
+            inner = containers.Map("KeyType", "double", "ValueType", "any");
+            outer = zeros(1, 3);
+            for k = 1:3
+                app.statusSnapshot();                   % timer의 주기에 맞춘다(다음 답까지 약 0.5초)
+                afterEach(parfeval(backgroundPool, @() 1, 1), @(~) storeInnerSnapshot(inner, app), 0);
+                [s, outer(k)] = timedSnapshot(app);
+                tc.verifyEqual(s.State, "대기", "바깥");
+                tc.assertTrue(tc.waitUntil(@() inner.Count >= k, 5), "안쪽이 받지 못함");
+            end
+            rows = inner.values();
+            rows = [rows{:}];
+            tc.log(1, sprintf("끼어든 것 %d번 중 %d번. 바깥 최대 %.3f s, 안쪽 최대 %.3f s", numel(rows), ...
+                nnz([rows.Nested]), max(outer), max([rows.Seconds])));
+            tc.assertGreaterThan(nnz([rows.Nested]), 0, "바깥이 기다리는 동안 끼어든 적이 없어 시험이 되지 못함");
+            tc.verifyEqual([rows.State], repmat("대기", 1, 3), "안쪽");
+            tc.verifyLessThanOrEqual([outer, rows.Seconds], 1, "바깥과 안쪽 모두 1초 안");
+            tc.verifyEqual(app.SnapshotTimeouts, 0, "모두 timer의 답을 받음");
+        end
+
+        function snapshotErrorGoesToCaller(tc)
+            % 상태 계산이 오류를 내면(시험용으로 상태 칸의 글자 하나를 지움) 부른 쪽이 그 오류를 받는다. 오류에 남은 호출
+            % 순서로, 계산한 쪽이 부른 쪽이 아니라 SG의 timer(serveRequests)임을 본다(FR-01). SG의 timer는 계속 돌아
+            % 접속을 받고 명령에 답한다.
+            [app, c] = tc.openApp();
+            delete(c.Peer);
+            for k = 1:3
+                caught = [];
+                try
+                    app.statusSnapshot();
+                catch caught
+                end
+                tc.assertNotEmpty(caught, "오류가 부른 쪽으로 오지 않음");
+                tc.verifyEqual(string(caught.identifier), "MATLAB:class:InvalidHandle");
+                tc.verifyTrue(any(string({caught.stack.name}) == "SgApp.serveRequests"), "timer가 계산함");
+            end
+            raw = RawClient("127.0.0.1", app.Port);
+            tc.addTeardown(@() raw.close());
+            raw.sendCommand(sdrp.Type.Config, 0, tc.configPayload());
+            tc.verifyRawAck(raw, 0, sdrp.Type.Config);
+        end
+
+        function snapshotFieldsAreKept(tc)
+            % FR-02: 필드의 이름은 SG의 timer가 계산하게 바꾸기 전(커밋 eab3c15)과 같다: 전송 전, TCP 전송 중, 포트를 못 연 때.
+            want = sort(["State", "BoardState", "PortOpen", "Halted", "BindAddress", "Port", "Peer", "Rate1", "Rate10", ...
+                "RateText", "Rate10Text", "Lag", "LagSeconds", "LagMaxText", "Rf", "Clip", "ClippedTotal", ...
+                "ClipCountText", "OutOfBand", "RateMismatch", "SentSamples", "StreamSeconds", "SentText", ...
+                "StreamTimeText", "Config", "ConfigText", "InputError", "Notes", "Scpi", "ScpiState", "ScpiPeer", ...
+                "ScpiCommands", "ScpiErrors", "UdpAllowed", "DataPath", "UdpDatagrams", "UdpSkipped", ...
+                "DataPathText", "UdpText", "UdpSkipText"]);
+            [app, ~] = tc.openApp();
+            tc.verifyEqual(sort(string(fieldnames(app.statusSnapshot())).'), want, "전송 전");
+            raw = tc.connectRaw(app);
+            tc.startRaw(app, raw);
+            tc.verifyEqual(sort(string(fieldnames(app.statusSnapshot())).'), want, "TCP 전송 중");
+            app.close();
+            [port, ~] = tc.blockPort([]);
+            app = SgApp("BindAddress", "127.0.0.1", "Port", port, "ScpiPort", 0, "Visible", false);
+            tc.addTeardown(@() app.close());
+            app.Verbose = false;
+            tc.verifyEqual(sort(string(fieldnames(app.statusSnapshot())).'), want, "포트를 못 연 때");
         end
 
         %% 원격 명령 (sg-scpi 설계 3.3 "SgApp 시험")
@@ -685,7 +896,7 @@ classdef tSgApp < matlab.uitest.TestCase
             delete(app.Scpi.Interpreter);
             client.writeLine("FREQ?");
             tc.verifyTrue(tc.waitUntil(@() client.closedByPeer(), 3), "원격 연결을 닫음");
-            sentBefore = app.Board.Stats.streamSamples;
+            sentBefore = app.statusSnapshot().SentSamples;
             got = [got, tc.collect(raw, 0.6)];
             s = app.statusSnapshot();
             tc.verifyEqual(s.State, "전송 중");
@@ -697,7 +908,7 @@ classdef tSgApp < matlab.uitest.TestCase
             tc.verifyEqual([got.seq], 2:numel(got) + 1, "seq가 이어짐");
             n = [got.nSamples];
             tc.verifyEqual([got.firstSample], [0, cumsum(n(1:end - 1))], "first_sample이 이어짐");
-            tc.verifyGreaterThanOrEqual(app.Board.Stats.streamSamples - sentBefore, 10 * 1000, ...
+            tc.verifyGreaterThanOrEqual(app.statusSnapshot().SentSamples - sentBefore, 10 * 1000, ...
                 "오류 뒤 0.6초 동안 DATA를 10개(1000 샘플씩) 이상 보냄");
         end
 
@@ -829,11 +1040,12 @@ classdef tSgApp < matlab.uitest.TestCase
             raw.sendCommand(sdrp.Type.Start, 2, typecast(uint32(0), 'uint8'));
             tc.verifyRawAck(raw, 2, sdrp.Type.Start);
             tc.verifyTrue(tc.waitUntil(@() string(t.Running) == "on", 2), "UDP로 전송 중에는 돎");
-            tc.verifyTrue(tc.waitUntil(@() numel(app.UdpTickDurations) >= 5, 2), "pump()를 부름");
+            tc.verifyTrue(tc.waitUntil(@() t.TasksExecuted >= 5, 2), "pump()를 부름");
             raw.sendCommand(sdrp.Type.Stop, 3, uint8([]));
             tc.verifyRawAck(raw, 3, sdrp.Type.Stop);
             tc.verifyTrue(tc.waitUntil(@() string(t.Running) == "off", 2), "STOP 뒤 멈춤");
-            n = numel(app.UdpTickDurations);
+            n = numel(app.UdpTickDurations);            % 이 timer가 멈춘 뒤라 바로 읽는다
+            tc.verifyGreaterThanOrEqual(n, 5, "pump()의 실행 시간을 남김");
             pause(0.3);
             tc.verifyEqual(numel(app.UdpTickDurations), n, "멈춘 동안 pump()를 부르지 않음");
 
@@ -842,7 +1054,7 @@ classdef tSgApp < matlab.uitest.TestCase
             raw.sendCommand(sdrp.Type.Start, 5, typecast(uint32(0), 'uint8'));
             tc.verifyRawAck(raw, 5, sdrp.Type.Start);
             pause(0.3);
-            tc.verifyEqual(app.Board.State, "streaming");
+            tc.verifyEqual(app.statusSnapshot().BoardState, "streaming");
             tc.verifyEqual(string(t.Running), "off", "TCP로 전송 중에는 돌지 않음");
             app.close();
             tc.verifyEmpty(timerfindall("Name", "SgAppUdp"), "close() 뒤 남지 않음");
@@ -922,6 +1134,19 @@ classdef tSgApp < matlab.uitest.TestCase
             app.Verbose = false;
             tc.addTeardown(@() app.close());
             c = app.Controls;
+        end
+
+        function app = openLateApp(tc, seconds)
+            % SG를 띄우고, timer를 멈췄다가 첫 주기가 seconds초 뒤에 오게 다시 켠다. 그동안 Running은 "on"이지만 돌지 않는다.
+            tc.assumeEmpty(timerfindall("Name", "SgApp"), "다른 SgApp의 timer가 남아 있음");
+            [app, ~] = tc.openApp();
+            t = timerfindall("Name", "SgApp");
+            stop(t);
+            tc.assertTrue(tc.waitUntil(@() string(t.Running) == "off", 2));
+            pause(0.5);                 % 멈추기 전에 쌓인 콜백을 비운다(새 MATLAB에서는 다시 켠 뒤에 돌아 답을 준다)
+            t.StartDelay = seconds;
+            start(t);
+            tc.assertEqual(string(t.Running), "on");
         end
 
         function [app, c] = openScpiApp(tc, varargin)
@@ -1090,7 +1315,7 @@ classdef tSgApp < matlab.uitest.TestCase
             tc.verifyRawAck(raw, 0, sdrp.Type.Config);
             raw.sendCommand(sdrp.Type.Start, 1, typecast(uint32(0), 'uint8'));
             tc.verifyRawAck(raw, 1, sdrp.Type.Start);
-            tc.assertEqual(app.Board.State, "streaming");
+            tc.assertEqual(app.statusSnapshot().BoardState, "streaming");
         end
 
         function verifyRawAck(tc, raw, seq, cmdType)
@@ -1115,6 +1340,15 @@ classdef tSgApp < matlab.uitest.TestCase
             end
         end
 
+        function got = drain(~, raw)
+            % 도착한 것이 없을 때까지 이어서 읽는다. statusSnapshot()이 timer를 기다리는 동안에는 읽지 못하는데, poll()
+            % 한 번은 수신 버퍼 하나(65,536 B)만 읽으므로 한 번씩만 부르면 밀린 것을 따라잡지 못한다.
+            got = raw.poll();
+            while raw.available() > 0
+                got = [got, raw.poll()]; %#ok<AGROW>
+            end
+        end
+
         function send(~, client, msgType, seq, payload)
             write(client, [sdrp.packHeader(msgType, seq, numel(payload)), payload], "uint8");
         end
@@ -1133,7 +1367,7 @@ classdef tSgApp < matlab.uitest.TestCase
             tc.verifyAckFrom(client, sdrp.Type.Config);
             tc.send(client, sdrp.Type.Start, 1, typecast(uint32(0), 'uint8'));
             tc.verifyAckFrom(client, sdrp.Type.Start);
-            tc.assertEqual(app.Board.State, "streaming");
+            tc.assertEqual(app.statusSnapshot().BoardState, "streaming");
         end
     end
 
@@ -1161,4 +1395,37 @@ classdef tSgApp < matlab.uitest.TestCase
             state = [c.Address.Enable, c.Port.Enable, c.Reopen.Enable];
         end
     end
+end
+
+function [s, seconds] = timedSnapshot(app)
+% statusSnapshot() 한 번과 걸린 시간(초)
+began = tic;
+s = app.statusSnapshot();
+seconds = toc(began);
+end
+
+function countSnapshot(src, app)
+% 시험 쪽 timer의 콜백(statusSnapshotDuringStreaming): 부른 수와 오류를 timer의 UserData에 모은다.
+data = src.UserData;
+try
+    app.statusSnapshot();
+catch err
+    data.Errors(end + 1) = string(err.identifier);
+end
+data.Calls = data.Calls + 1;
+src.UserData = data;
+end
+
+function storeSnapshot(src, app)
+% 시험 쪽 timer의 콜백(snapshotReturnsWhereverCalled): 받은 값과 걸린 시간을 timer의 UserData에 둔다.
+[s, seconds] = timedSnapshot(app);
+src.UserData = struct("State", s.State, "Seconds", seconds);
+end
+
+function storeInnerSnapshot(log, app)
+% timer가 아닌 콜백(snapshotInsideAnotherCallback): 바깥 statusSnapshot()이 기다리는 중이었는지와 안쪽이 받은 값을 적는다.
+stack = dbstack();
+nested = any(string({stack.name}) == "SgApp.statusSnapshot");
+[s, seconds] = timedSnapshot(app);
+log(log.Count + 1) = struct("Nested", nested, "Seconds", seconds, "State", s.State); %#ok<NASGU> containers.Map은 handle
 end

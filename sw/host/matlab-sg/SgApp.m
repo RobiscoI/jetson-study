@@ -4,7 +4,7 @@ classdef SgApp < handle
     %   app = SgApp()                                       USB 네트워크 주소 192.168.55.100:5000에서 접속을 받는다
     %   app = SgApp(BindAddress="127.0.0.1", Port=5100)     PC 안에서 시험
     %   app.Settings.RfHz = 916e6                           명령 창이나 원격 명령으로 바꿔도 화면이 따라온다
-    %   s = app.statusSnapshot()                            상태 칸과 같은 값(구조체)
+    %   s = app.statusSnapshot()                            상태 칸과 같은 값(구조체). timer 한 주기쯤 기다린다
     %   ok = app.reopen("127.0.0.1", 5101)                  [다시 열기]와 같다. 연결이 있으면 SgApp:busy 오류
     %   app.close()                                         timer, 가상 보드의 서버, 창을 닫는다(창을 닫아도 같음)
     %
@@ -33,6 +33,10 @@ classdef SgApp < handle
     %   0.1초 아래가 1초 이어지면 지운다(sgapp.lagIndicator). 가장 크게 밀린 값은 보드의 Stats.maxLagSeconds.
     % - TickDurations: 최근 TimerFcn 실행 시간(초, 최대 TickHistory개). 막히는 시간과 한 주기의 일을 재는 데 쓴다.
     %   UdpTickDurations는 두 번째 timer(pump())의 것이다.
+    % - 전송 중에 SG의 상태는 statusSnapshot()으로 읽는다. Board.Stats나 TickDurations처럼 timer 콜백이 바꾸는 속성을 바로
+    %   읽으면, 읽는 사이 콜백이 끼어들어 MATLAB이 접근 위반으로 끝나거나 있어야 할 필드가 없다는 오류가 날 수 있다
+    %   (README "알려진 제한").
+    %   설계: docs/aidlc/intents/261230-sg-matlab-crash/construction/sg-safe-read/design.md
     % 설계: docs/aidlc/intents/261203-matlab-sg-jetson/construction/sg-app/design.md
 
     properties (Constant)
@@ -68,6 +72,7 @@ classdef SgApp < handle
         ScpiPort (1,1) double       % 0이면 원격 명령을 열지 않음
         UdpPeriod (1,1) double = 0.005      % UDP 송신 timer(SgAppUdp)의 주기(초)
         UdpTickDurations (1,:) double = []  % 최근 UDP 송신 timer의 TimerFcn(pump()) 실행 시간(초, 최대 TickHistory개)
+        SnapshotTimeouts (1,1) double = 0   % statusSnapshot()이 timer가 도는데도 답을 받지 못해 바로 계산한 횟수
     end
 
     properties (Access = private)
@@ -80,8 +85,8 @@ classdef SgApp < handle
         InputError (1,1) string = ""
         TickCount (1,1) double = 0
         Clock
-        % 전송 속도 기록(Stream: 스트림 번호, T: 시각, N: 보낸 수)과 밀림 표시(Stream, State). 전송 중에는 timer와
-        % statusSnapshot()이 함께 고치므로 한 문장으로 읽고 한 문장으로 쓴다(updateRates, updateLag).
+        % 전송 속도 기록(Stream: 스트림 번호, T: 시각, N: 보낸 수)과 밀림 표시(Stream, State). timer와 앞쪽 코드가 함께
+        % 고칠 수 있으므로 한 문장으로 읽고 한 문장으로 쓴다(updateRates, updateLag).
         Rates (1,1) struct = struct("Stream", NaN, "T", zeros(1, 0), "N", zeros(1, 0))
         ClipState
         Lag (1,1) struct = struct("Stream", NaN, "State", sgapp.lagIndicator())
@@ -89,6 +94,8 @@ classdef SgApp < handle
         ErrorRun (1,1) double = 0
         Halted (1,1) logical = false
         Last = struct()
+        Request = []            % statusSnapshot()의 답을 기다리는 sgapp.StatusRequest(Next로 이어짐). timer는 읽기만 한다
+        RestLimit (1,1) double = 400        % askTimer가 RestSeconds씩 쉬는 횟수의 한도(생성자가 주기를 보고 늘린다)
         Closed (1,1) logical = false
         ScpiFailed (1,1) logical = false    % 원격 명령의 포트를 열지 못함
     end
@@ -99,6 +106,7 @@ classdef SgApp < handle
         WaveformLabels = ["CW", "디지털 변조", "AM", "FM", "잡음만"]
         ModulationLabels = ["BPSK", "QPSK", "8PSK", "16QAM", "64QAM"]
         ConfigNames = ["Center", "Rate", "Channels", "Bandwidth", "Gain", "Packet"]
+        RestSeconds = 0.005     % askTimer가 한 번에 쉬는 시간
         Red = [0.80 0.10 0.10]
         Orange = [0.85 0.45 0.00]
         Black = [0 0 0]
@@ -139,6 +147,7 @@ classdef SgApp < handle
             obj.ScpiPort = options.ScpiPort;
             obj.UdpAllowed = options.UdpAllowed;    % 보드가 없을 때라 값만 둔다(openBoard가 넘김)
             obj.UdpPeriod = options.UdpPeriod;
+            obj.RestLimit = max(obj.RestLimit, ceil(4 * options.Period / obj.RestSeconds));     % 주기가 길면 네 주기만큼
             obj.buildUi(options.Visible);
             obj.Listener = listener(obj.Settings, "Changed", @(~, ~) obj.refreshFields());
             obj.refreshFields();
@@ -212,7 +221,12 @@ classdef SgApp < handle
         end
 
         function s = statusSnapshot(obj)
-            % 상태 칸과 같은 값을 지금 계산해 돌려준다(화면도 함께 다시 쓴다). 필드:
+            % 상태 칸과 같은 값을 SG의 timer가 다음 주기의 끝에 계산해 돌려준다(화면도 함께 다시 쓴다). 그래서 timer 한
+            % 주기(0.05 s)쯤 기다린다. 부른 쪽이 바로 계산하지 않는 까닭: timer 콜백은 실행 중인 코드의 문장 사이에도
+            % 끼어들고, 앞쪽 코드가 읽는 구조체 속성을 콜백이 바꾸면 MATLAB이 접근 위반으로 끝나거나 있어야 할 필드가
+            % 없다는 오류가 난다. timer 콜백 안에서 부르거나 timer가 돌지 않으면 바로 계산한다(겹칠 콜백이 없음).
+            % timer가 도는데도 끝내 답이 없으면(RestLimit) 그만 기다리고 바로 계산한다. 겹칠 수 있는 길이므로
+            % SnapshotTimeouts에 센다. 필드:
             %   State(화면의 연결 상태 글자), BoardState(VirtualBoard.State, 포트가 없으면 ""), PortOpen, Halted,
             %   BindAddress, Port, Peer(접속한 쪽 "주소:포트", 연결이 없으면 ""), Rf, Rate1·Rate10(S/s, 없으면 NaN),
             %   RateText, Rate10Text, Lag("밀림 n.n s" | "" | 전송 중이 아니면 "-"), LagSeconds(보드의 Stats.lagSeconds,
@@ -227,6 +241,13 @@ classdef SgApp < handle
             %   UdpText·UdpSkipText(UDP 송신 줄의 두 칸, sgapp.transportText)
             % 수신 설정과 경고 세 칸은 전송 중에만 값이 있다(설계: START 전이면 "없음", "수신 설정 없음").
             obj.mustBeOpen();
+            if ~SgApp.inTimerCallback()
+                [answered, s] = obj.askTimer();
+                if answered
+                    return
+                end
+                obj.mustBeOpen();       % 기다리는 동안 창이 닫혔을 수 있다
+            end
             obj.refreshStatus();
             s = obj.Last;
         end
@@ -387,9 +408,68 @@ classdef SgApp < handle
             catch err
                 obj.onTickError(err);
             end
+            obj.serveRequests();        % 맨 끝에: 이 주기까지의 상태를 돌려준다
             obj.TickDurations(end + 1) = toc(began);
             if numel(obj.TickDurations) > obj.TickHistory
                 obj.TickDurations(1) = [];
+            end
+        end
+
+        function [answered, s] = askTimer(obj)
+            % statusSnapshot()의 값을 timer에 부탁하고 받을 때까지 쉰다. timer가 돌지 않거나 한도까지 답이 없으면
+            % answered가 false다. 계산이 낸 오류는 여기서 다시 낸다.
+            % - 앞쪽 코드는 상자(StatusRequest)를 만들어 Request에 걸고, timer(serveRequests)는 상자를 채우기만 한다.
+            %   앞쪽은 Done이 켜진 뒤에만 연다.
+            % - 기다리는 동안 다른 콜백(단추, afterEach 등)이 또 부르면 그 상자가 앞에 걸린다(Next). timer는 걸린 것을
+            %   모두 채운다.
+            % - 한도(RestLimit)는 멈춰 서지 않으려고 둔다. timer가 도는데 한도로 빠져 바로 계산하면 겹칠 수 있으므로 넉넉히
+            %   잡는다: 콜백이 몰리면 MATLAB의 모든 timer가 0.3–0.9초 함께 멈추는 구간이 있다(2026-12-30). 400번이면 한
+            %   번에 5–16 ms라 약 2–6초다. 지난 시간이 아니라 쉰 횟수로 세는 까닭은, 다른 콜백이 오래 붙잡으면 timer도
+            %   그동안 돌지 못하기 때문이다. 한도로 빠진 횟수는 SnapshotTimeouts에 남긴다.
+            s = struct();
+            ticker = obj.Ticker;
+            r = sgapp.StatusRequest();
+            r.Next = obj.Request;
+            obj.Request = r;
+            left = obj.RestLimit;
+            while ~r.Done && left > 0 && SgApp.isRunning(ticker)
+                pause(obj.RestSeconds);     % 쉬어야 timer가 돈다
+                left = left - 1;
+            end
+            obj.Request = r.Next;
+            answered = r.Done;
+            if ~answered
+                if SgApp.isRunning(ticker)
+                    obj.SnapshotTimeouts = obj.SnapshotTimeouts + 1;
+                end
+                return
+            end
+            if ~isempty(r.Error)
+                rethrow(r.Error);
+            end
+            s = r.Value;
+        end
+
+        function serveRequests(obj)
+            % 기다리는 요청(askTimer)이 있으면 상태를 한 번 계산해 모두 채운다. 채운 상자(Done)는 다시 만지지 않는다.
+            % 계산이 낸 오류는 부른 쪽으로 보낸다(timer의 오류로 세지 않음).
+            r = obj.Request;
+            if isempty(r) || r.Done
+                return                  % 걸린 상자는 새것부터 이어지므로, 첫 상자를 채웠으면 나머지도 채운 것이다
+            end
+            value = [];
+            fault = [];
+            try
+                obj.refreshStatus();
+                value = obj.Last;
+            catch err
+                fault = err;
+            end
+            while ~isempty(r) && ~r.Done
+                r.Value = value;
+                r.Error = fault;
+                r.Done = true;
+                r = r.Next;
             end
         end
 
@@ -936,6 +1016,16 @@ classdef SgApp < handle
             % 오류 글의 첫 줄(여러 줄인 오류 글에서 뒤의 안내를 뺀다).
             lines = splitlines(string(message));
             text = strip(lines(1));
+        end
+
+        function tf = inTimerCallback()
+            % 지금 코드가 timer의 콜백 안에서 도는가. timer의 콜백은 모두 MATLAB의 timercb가 부른다(R2026b에서 확인).
+            stack = dbstack();
+            tf = any(strcmp({stack.name}, "timercb"));
+        end
+
+        function tf = isRunning(t)
+            tf = ~isempty(t) && isvalid(t) && strcmp(t.Running, "on");
         end
 
         function text = onOffText(tf)
