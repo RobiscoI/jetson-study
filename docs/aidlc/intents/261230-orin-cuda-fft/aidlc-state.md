@@ -54,7 +54,7 @@
 #### pc-ui (PC에서 보는 화면) — 순서 3
 
 - [x] 3.3 구현 계획
-- [ ] 3.4 구현
+- [?] 3.4 구현
 
 #### gpu-fft (cuFFT 라이브러리와 속도 재는 실행 파일) — 순서 4
 
@@ -79,18 +79,19 @@
 
 ## 현재 상태
 
-- **현재 단계**: 순서 3 `pc-ui`의 3.4 구현을 시작할 차례(아직 시작하지 않음). 순서 2 `spec-link` 앞부분의 3.4는 2026-12-31 사용자 승인으로 끝남(커밋 `a1a02dc`, `e1b1dd2`. 모두 작업용 PC, 합성). 순서 1 `chain-budget`의 3.4는 2026-12-30 22:4x 사용자 승인으로 끝남(산출물 `docs/chain-budget.md`, `docs/references/datasheets/README.md`, `docs/diagrams/signal-chain.drawio`, 커밋 `1c5c981`). 네 단위의 3.3은 2026-12-30 18:08 사용자 승인으로 끝남
-- **다음 단계**: 순서 3 `pc-ui`(시작할 때 작업용 PC에 PyQt5·pyqtgraph 설치) → 결과를 보이고 승인 → 순서 4 `gpu-fft`(Orin). `spec-link` 뒷부분의 3.3은 순서 4 뒤에 쓴다
-- **대기 중인 결정**: 없음
-- **마지막 갱신**: 2026-12-31T11:01+09:00
+- **현재 단계**: 순서 3 `pc-ui`의 3.4 승인 대기(2026-12-31T12:18 요청). 코드 커밋 `504e3f1`, `b45fd88`, `9acc88c`, `949baaa`, 기록 `construction/pc-ui/measurements.md`. 모두 작업용 PC 안, 합성 입력. 아직 push하지 않음(승인 뒤에 함). 순서 2 `spec-link` 앞부분의 3.4는 2026-12-31 사용자 승인으로 끝남(커밋 `a1a02dc`, `e1b1dd2`. 모두 작업용 PC, 합성). 순서 1 `chain-budget`의 3.4는 2026-12-30 22:4x 사용자 승인으로 끝남(산출물 `docs/chain-budget.md`, `docs/references/datasheets/README.md`, `docs/diagrams/signal-chain.drawio`, 커밋 `1c5c981`). 네 단위의 3.3은 2026-12-30 18:08 사용자 승인으로 끝남
+- **다음 단계**: `pc-ui` 3.4 승인 → push → 순서 4 `gpu-fft`(Orin). `spec-link` 뒷부분의 3.3은 순서 4 뒤에 쓴다
+- **대기 중인 결정**: `pc-ui` 3.4의 승인(사용자가 화면을 직접 보는 것 포함)
+- **마지막 갱신**: 2026-12-31T12:18+09:00
 
 ## 이어서 할 일
 
-- **순서 3 `pc-ui`를 시작하는 차례**(계획: `construction/pc-ui/design.md`, 3.3 승인됨. 시험을 먼저 쓴다)
-  1. 작업용 PC에 `python -m pip install --user PyQt5 pyqtgraph`(승인됨). 설치한 판을 `docs/environment.md`에 적는다
-  2. 다시 쓸 표시기 코드가 그 조합에서 도는지 `python -m unittest discover -s sw/jetson/iq-viewer/tests`로 먼저 본다(설치 전: 250개 중 통과 213, 건너뜀 37). 안 돌면 판을 낮춰 다시 시도하고 과정을 적는다
-  3. `specui`의 `link.py` → `model.py` → `window.py` → `__main__.py` 순서로 만든다. 형식을 읽는 것은 `sw/shared/spec/specframe.py`의 `Parser`를 쓴다. 기본 포트는 5300이고, 규칙(순번이 건너뜀·작아짐, 상태만 든 메시지, 끊김 표시)은 `docs/interface.md` "스펙트럼 결과 (젯슨 → PC)"가 기준이다
-  4. 상대는 `fw_board.py` → `ref_server.py`(`sw/shared/spec/README.md`의 "하나씩 띄우기"). 재는 방법은 `sw/shared/spec/tests/e2e_check.py`를 본뜬다. 결과는 `construction/pc-ui/measurements.md`에 적는다
+- **순서 3 `pc-ui`의 승인을 기다리는 중.** 승인되면
+  1. `main`을 push한다. 다른 세션의 커밋 `380196e`(sg-matlab-crash)가 사이에 있고, 그 세션의 사용자가 push를 승인했다고 알려 왔다. push하면 "현재 작업 분담" 창에 알린다
+  2. "Notion 교재 정리" 창에 커밋과 옮길 내용을 알린다
+  3. 순서 4 `gpu-fft`의 3.4를 시작한다(계획: `construction/gpu-fft/design.md`, 3.3 승인됨). Orin을 쓰기 전에 `/jetson-preflight`를 하고 다른 세션에 알린다
+- 순서 5에서 `pc-ui`에 이어서 할 것: 젯슨에서 받은 결과로 다시 재기(`sw/host/spectrum-ui/tests/e2e_ui.py`와 같은 방법), 케이블을 뽑는 끊김, README의 "젯슨과 쓰기"를 따라 하기, 젯슨 프로그램이 `docs/interface.md`의 보내는 쪽 규칙(준비하는 동안에도 상태 메시지, `state` 2의 뜻)을 지키는지
+- 2026-12-31 12:05부터 "현재 작업 분담" 창이 작업용 PC에서 MATLAB 시험을 한다. 조용해야 하는 구간이 시작될 때와 끝날 때 알려 주기로 했고, 그동안에는 이 PC에서 시험을 돌리지 않는다
 - 젯슨에서도 도는 Python(`sw/shared/spec/`)은 WSL Ubuntu 18.04의 Python 3.6.9로도 시험을 돌린다. numpy가 없으므로 `numpy==1.13.3`(cp36, manylinux1_x86_64) 휠을 임시 폴더에 풀고 `PYTHONPATH`로만 준다(설치하지 않음). Git Bash에서 부를 때는 `MSYS_NO_PATHCONV=1`이 있어야 경로가 바뀌지 않는다. Windows에서는 드러나지 않던 시험의 잘못 3개를 이렇게 찾았다
 - 작업 폴더에 보이는 `sw/host/matlab-sg/`와 `docs/aidlc/intents/261230-sg-matlab-crash/`의 커밋하지 않은 변경은 다른 세션의 것이다. 건드리지 않고, 커밋할 때 경로를 하나씩 지정한다
 - 네 단위의 3.3은 승인됨. 단위마다 3.4가 끝나면 결과를 보이고 승인을 받는다. 승인은 사용자가 대화에서 직접 보낸 메시지로만 인정한다
