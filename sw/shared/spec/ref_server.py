@@ -517,7 +517,7 @@ def parse_args(argv=None):
     calc.add_argument("--overlap", type=int, default=50, choices=sorted(allframes.HOPS), help="프레임의 겹침(%%)")
     calc.add_argument("--period-ms", type=float, default=50.0, help="결과 하나에 합치는 신호의 길이(ms)")
     pc = p.add_argument_group("PC 쪽")
-    pc.add_argument("--pc-bind", default="127.0.0.1", help="PC의 접속을 받을 주소. 다른 기기에서 받으려면 0.0.0.0")
+    pc.add_argument("--pc-bind", default="127.0.0.1", help="PC의 접속을 받을 주소. 다른 기기에서 받으려면 이 기기의 주소(USB로 이은 PC면 192.168.55.1)")
     pc.add_argument("--pc-port", type=int, default=specframe.DEFAULT_PORT)
     p.add_argument("--duration", type=float, default=0.0, help="이 시간(초) 뒤에 끝낸다. 0이면 Ctrl+C까지")
     p.add_argument("--status-s", type=float, default=0.0, help="이 간격(초)마다 지금 상태를 한 줄 적는다. 0이면 적지 않는다")

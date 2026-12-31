@@ -1,4 +1,4 @@
-"""시험용 보내는 프로그램(ref_server.py)의 시험. 모의 보드 -> ref_server -> PC(이 시험)를 한 PC 안에서 잇는다.
+"""보내는 프로그램(ref_server.py)의 시험. 모의 보드 -> ref_server -> PC(이 시험)를 한 PC 안에서 잇는다.
 
 보통의 경우는 sw/shared/sdrp/fw_board.py(팀 펌웨어를 본뜬 모의 보드)를 상대로 한다. 샘플이 빠지거나, 보드가
 끊거나, 블록이 몰려오는 경우는 fw_board.py가 내지 않으므로 정해 준 DATA를 그대로 보내는 ScriptedBoard를 쓴다.

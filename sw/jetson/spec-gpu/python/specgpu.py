@@ -4,7 +4,7 @@
         gpu.push(iq)                 # int16 (n, 2) 배열
         result = gpu.take()          # Result(avg, peak, frames) 또는 None
 
-시험과 견주기에 쓴다. 라이브러리는 환경 변수 SPECGPU_LIB가 가리키는 파일, 없으면 ../build/libspecgpu.so를 연다.
+시험과 gpuframes.py(ref_server.py --compute gpu)가 쓴다. 라이브러리는 환경 변수 SPECGPU_LIB가 가리키는 파일, 없으면 ../build/libspecgpu.so를 연다.
 Python 3.6 문법, numpy만 쓴다.
 """
 import collections
