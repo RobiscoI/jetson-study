@@ -107,7 +107,7 @@ Jetson Nano 2GB의 값입니다. Orin Nano Super는 아래 "Jetson Orin Nano Sup
 
 | 항목 | 값 | 확인 |
 | --- | --- | --- |
-| 방식 | USB-C의 장치 모드. high-speed(USB 2.0, 480 Mb/s)로 잡힌다. 처리량은 재지 않았다 | 2026-12-30, `/sys/class/udc/*/current_speed` |
+| 방식 | USB-C의 장치 모드. high-speed(USB 2.0, 480 Mb/s)로 잡힌다. 받기만 할 때의 처리량은 위 "USB 네트워크로 받기"(34.53 MB/s) | 2026-12-30, `/sys/class/udc/*/current_speed` |
 | 주소 | PC 192.168.55.100(고정), 젯슨 192.168.55.1. **Nano 2GB와 같은 주소라 두 보드를 한 PC에 함께 꽂지 않는다** | 2026-12-30, `Get-NetIPAddress` |
 | PC 주소 고정 | 고정하기 전에는 SSH가 10번 중 6번만 됐다. 젯슨의 DHCP 기한이 15초(`/opt/nvidia/l4t-usb-device-mode/dhcpd.conf`)이고, 기한이 끝난 뒤 다시 받기까지 PC의 주소가 사라졌다. RTX 노트북과 Nano 2GB에서 본 것과 같은 원인이다. 같은 때 IPv6 링크 로컬(`fe80::1`)로는 끊기지 않았다. 고정한 뒤 30번 중 30번 됐다. 사용자가 관리자 PowerShell에서 `netsh interface ipv4 set address name="<NCM 어댑터 이름>" static 192.168.55.100 255.255.255.0`을 실행했다 | 2026-12-30, `ssh`, `Get-NetIPAddress`, 젯슨의 dhcpd 기록 |
 | 어댑터 | 젯슨이 PC에 RNDIS와 NCM 어댑터를 하나씩 만든다. NCM("UsbNcm Host Device")을 쓰고 RNDIS는 사용자가 껐다. 끄는 것만으로는 끊김이 없어지지 않았다 | 2026-12-30, `Get-NetAdapter` |
