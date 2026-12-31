@@ -49,7 +49,7 @@
 #### spec-link 앞부분 (결과 형식, numpy 기준 구현, 시험용 보내는 프로그램) — 순서 2
 
 - [x] 3.3 구현 계획
-- [?] 3.4 구현
+- [x] 3.4 구현
 
 #### pc-ui (PC에서 보는 화면) — 순서 3
 
@@ -79,13 +79,20 @@
 
 ## 현재 상태
 
-- **현재 단계**: 순서 2 `spec-link` 앞부분의 3.4 구현이 끝나 승인을 기다림(2026-12-31. 코드는 커밋 `a1a02dc`, 측정 기록은 `construction/spec-link/measurements.md`. 모두 작업용 PC, 합성). 순서 1 `chain-budget`의 3.4는 2026-12-30 22:4x 사용자 승인으로 끝남(산출물 `docs/chain-budget.md`, `docs/references/datasheets/README.md`, `docs/diagrams/signal-chain.drawio`, 커밋 `1c5c981`). 네 단위의 3.3은 2026-12-30 18:08 사용자 승인으로 끝남
-- **다음 단계**: 순서 2의 승인 → 순서 3 `pc-ui`(시작할 때 작업용 PC에 PyQt5·pyqtgraph 설치) → 순서 4 `gpu-fft`(Orin). `spec-link` 뒷부분의 3.3은 순서 4 뒤에 쓴다
-- **대기 중인 결정**: 순서 2의 3.4 승인. 승인된 계획과 다른 점은 `construction/spec-link/design.md` 맨 아래 표에 있고, 그 가운데 값이 바뀐 것은 기본 포트 하나다(5100 → 5300)
-- **마지막 갱신**: 2026-12-31T00:23+09:00
+- **현재 단계**: 순서 3 `pc-ui`의 3.4 구현을 시작할 차례(아직 시작하지 않음). 순서 2 `spec-link` 앞부분의 3.4는 2026-12-31 사용자 승인으로 끝남(커밋 `a1a02dc`, `e1b1dd2`. 모두 작업용 PC, 합성). 순서 1 `chain-budget`의 3.4는 2026-12-30 22:4x 사용자 승인으로 끝남(산출물 `docs/chain-budget.md`, `docs/references/datasheets/README.md`, `docs/diagrams/signal-chain.drawio`, 커밋 `1c5c981`). 네 단위의 3.3은 2026-12-30 18:08 사용자 승인으로 끝남
+- **다음 단계**: 순서 3 `pc-ui`(시작할 때 작업용 PC에 PyQt5·pyqtgraph 설치) → 결과를 보이고 승인 → 순서 4 `gpu-fft`(Orin). `spec-link` 뒷부분의 3.3은 순서 4 뒤에 쓴다
+- **대기 중인 결정**: 없음
+- **마지막 갱신**: 2026-12-31T11:01+09:00
 
 ## 이어서 할 일
 
+- **순서 3 `pc-ui`를 시작하는 차례**(계획: `construction/pc-ui/design.md`, 3.3 승인됨. 시험을 먼저 쓴다)
+  1. 작업용 PC에 `python -m pip install --user PyQt5 pyqtgraph`(승인됨). 설치한 판을 `docs/environment.md`에 적는다
+  2. 다시 쓸 표시기 코드가 그 조합에서 도는지 `python -m unittest discover -s sw/jetson/iq-viewer/tests`로 먼저 본다(설치 전: 250개 중 통과 213, 건너뜀 37). 안 돌면 판을 낮춰 다시 시도하고 과정을 적는다
+  3. `specui`의 `link.py` → `model.py` → `window.py` → `__main__.py` 순서로 만든다. 형식을 읽는 것은 `sw/shared/spec/specframe.py`의 `Parser`를 쓴다. 기본 포트는 5300이고, 규칙(순번이 건너뜀·작아짐, 상태만 든 메시지, 끊김 표시)은 `docs/interface.md` "스펙트럼 결과 (젯슨 → PC)"가 기준이다
+  4. 상대는 `fw_board.py` → `ref_server.py`(`sw/shared/spec/README.md`의 "하나씩 띄우기"). 재는 방법은 `sw/shared/spec/tests/e2e_check.py`를 본뜬다. 결과는 `construction/pc-ui/measurements.md`에 적는다
+- 젯슨에서도 도는 Python(`sw/shared/spec/`)은 WSL Ubuntu 18.04의 Python 3.6.9로도 시험을 돌린다. numpy가 없으므로 `numpy==1.13.3`(cp36, manylinux1_x86_64) 휠을 임시 폴더에 풀고 `PYTHONPATH`로만 준다(설치하지 않음). Git Bash에서 부를 때는 `MSYS_NO_PATHCONV=1`이 있어야 경로가 바뀌지 않는다. Windows에서는 드러나지 않던 시험의 잘못 3개를 이렇게 찾았다
+- 작업 폴더에 보이는 `sw/host/matlab-sg/`와 `docs/aidlc/intents/261230-sg-matlab-crash/`의 커밋하지 않은 변경은 다른 세션의 것이다. 건드리지 않고, 커밋할 때 경로를 하나씩 지정한다
 - 네 단위의 3.3은 승인됨. 단위마다 3.4가 끝나면 결과를 보이고 승인을 받는다. 승인은 사용자가 대화에서 직접 보낸 메시지로만 인정한다
 - 정해진 것: 1.1의 Q1–Q4 모두 A(cuFFT를 C++로, PC 화면은 표시기 그래프 코드를 다시 씀, 스펙트럼과 상태만 보냄, 데이터시트는 목록만 커밋). 2.2의 가정 A-01, A-02, A-04, A-05와 Q1 A(AI 도우미가 작업용 PC에 PyQt5·pyqtgraph를 pip로 설치)는 사용자의 "승인"으로 확정. Q1은 승인을 물은 문단에 "Q1은 A로"가 함께 있었으므로 그 답으로 읽었고, 설치는 `pc-ui`의 3.3 승인 뒤에 한다
 - 가정 A-03(Orin에 cuFFT 개발 파일이 있다)은 2026-12-30 13:38에 Orin에서 직접 확인함(패키지, 헤더, `nvcc`와 CMake 빌드, 실행). CMake는 PATH에 `/usr/local/cuda/bin`이 있어야 CUDA 컴파일러를 찾는다. 확인에 쓴 시험용 소스는 Orin의 `~/tmp/cufftprobe/`에만 있고 저장소에 없다(3.4에서 저장소 코드로 다시 잼)
