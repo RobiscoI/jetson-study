@@ -56,10 +56,27 @@ class Cases(object):
             self.assertAlmostEqual(got["ratio"][name], got["block_us"][name] / 6400.0, delta=2e-4 + 1e-3 * got["ratio"][name])
 
     def test_takes_once_per_period(self):
-        """50 ms = 128,000샘플 = 블록 7.8개 -> 8블록마다 꺼낸다. 45블록이면 5번(8, 16, 24, 32, 40), 모두 뺀 5개 뒤다."""
+        """50 ms = 128,000샘플 = 블록 7.8개 -> 8블록마다 꺼낸다. 주기는 재는 첫 블록부터 센다: 40블록이면 5번, 7블록이면 0번."""
         got = self.run_ok(SMALL)
-        self.assertEqual((got["period_ms"], got["take_us"]["count"]), (50, 5))
+        self.assertEqual((got["period_ms"], got["take_us"]["count"], got["ratio_with_take"]["count"]), (50, 5, 5))
         self.assertEqual(self.run_ok(SMALL + ["--period-ms", "6.4"])["take_us"]["count"], 40)      # 블록마다. 뺀 5번은 세지 않음
+        got = self.run_ok(SMALL + ["--blocks", "7"])
+        self.assertEqual(got["take_us"], {"count": 0, "median": None, "p95": None, "max": None})
+        self.assertEqual(got["ratio_with_take"], got["take_us"])
+        self.assertAlmostEqual(got["peak_dbfs"], -6.02, delta=0.05)              # 끝난 뒤 남은 것을 꺼내 보고한다
+
+    def test_total_ratio(self):
+        """ratio_total = 걸린 시간의 합 / 샘플이 들어오는 시간의 합 = 비율의 평균. 값이 둘이면 평균과 중앙값이 같다."""
+        got = self.run_ok(SMALL + ["--skip", "0", "--blocks", "2"])
+        self.assertAlmostEqual(got["ratio_total"], got["ratio"]["median"], delta=2e-5)
+        got = self.run_ok(SMALL + ["--period-ms", "6.4"])
+        self.assertEqual(got["ratio_with_take"], got["ratio"])                   # 블록마다 꺼내면 같은 것을 센 것
+
+    def test_skipped_blocks_are_reported(self):
+        """뺀 블록도 가장 오래 걸린 시간은 알린다(처음 한 번의 준비가 얼마나 긴가). 뺀 것이 없으면 null."""
+        got = self.run_ok(SMALL)
+        self.assertGreater(got["skipped_max_us"], got["push_us"]["median"])
+        self.assertIsNone(self.run_ok(SMALL + ["--skip", "0"])["skipped_max_us"])
 
     def test_block_time_includes_the_take(self):
         """블록마다 꺼내면, 블록의 시간 = 넣기 + 꺼내기."""
@@ -82,6 +99,8 @@ class Cases(object):
         self.assertEqual(got["input"], "tone")
         self.assertAlmostEqual(got["peak_hz"], 160000.0)
         self.assertAlmostEqual(got["peak_dbfs"], -6.02, delta=0.05)
+        got = self.run_ok(SMALL + ["--fs", "12345678"])
+        self.assertAlmostEqual(got["peak_hz"], 771604.875, delta=0.01)           # fs / 16. 유효숫자를 줄이지 않는다
 
     def test_file_input(self):
         """파일(int16 IQ)을 넣으면 그 신호가 나온다. 블록보다 짧은 파일은 되풀이한다."""

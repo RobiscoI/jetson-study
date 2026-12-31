@@ -6,7 +6,7 @@
  *
  * - 모든 함수는 오류 번호를 돌려준다(SG_OK = 0). 글은 sg_strerror로 얻는다.
  * - 1000 이상의 오류(CUDA, cuFFT)가 난 핸들은 어디까지 합쳤는지 알 수 없다. sg_destroy로 없애고 새로 만든다.
- * - 핸들 하나는 한 번에 한 스레드에서만 쓴다. 서로 다른 핸들은 다른 스레드에서 써도 된다.
+ * - 핸들 하나는 한 번에 한 스레드에서만 쓴다(sg_counters도 마찬가지). 서로 다른 핸들은 다른 스레드에서 써도 된다.
  * - C에서도 C++에서도 쓸 수 있다.
  */
 #ifndef SPECGPU_H
@@ -27,9 +27,10 @@ enum {
     SG_ERR_HANDLE = 1,        /* 만든 적이 없거나 이미 없앤 핸들 */
     SG_ERR_NFFT = 2,          /* nfft가 1024, 4096, 16384가 아님 */
     SG_ERR_HOP = 3,           /* hop이 nfft, nfft / 2, nfft / 4가 아님 */
-    SG_ERR_ARG = 4,           /* 그 밖의 잘못된 인자(빈 포인터, 0 이하의 크기나 full_scale, 모르는 flags) */
+    SG_ERR_ARG = 4,           /* 그 밖의 잘못된 인자(빈 포인터, 0 이하이거나 너무 큰 max_push_samples, 0 이하의 full_scale,
+                               * 모르는 flags) */
     SG_ERR_SIZE = 5,          /* sg_push의 샘플 수가 max_push_samples보다 많거나 음수. 아무것도 넣지 않았다 */
-    SG_ERR_MEMORY = 6,        /* 호스트 메모리 부족 */
+    SG_ERR_MEMORY = 6,        /* 보통 호스트 메모리 부족. GPU 메모리와 고정 호스트 메모리가 모자라면 1002다 */
     SG_ERR_INTERNAL = 7,      /* 예상하지 못한 오류 */
     SG_ERR_CUDA = 1000,       /* 1000 + CUDA의 오류 번호(cudaError_t). 예: 1100 = GPU가 없음 */
     SG_ERR_CUFFT = 2000       /* 2000 + cuFFT의 오류 번호(cufftResult) */

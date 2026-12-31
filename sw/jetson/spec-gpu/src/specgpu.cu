@@ -117,12 +117,15 @@ struct Plan {
     cufftHandle id = 0;
     Plan(int nfft, int batch, cudaStream_t stream)
     {
-        int n[1] = {nfft};
-        fft(cufftPlanMany(&id, 1, n, nullptr, 1, nfft, nullptr, 1, nfft, CUFFT_C2C, batch));
-        const cufftResult error = cufftSetStream(id, stream);
-        if (error != CUFFT_SUCCESS) {
+        fft(cufftCreate(&id));
+        try {
+            int n[1] = {nfft};
+            size_t work = 0;
+            fft(cufftMakePlanMany(id, 1, n, nullptr, 1, nfft, nullptr, 1, nfft, CUFFT_C2C, batch, &work));
+            fft(cufftSetStream(id, stream));
+        } catch (...) {
             cufftDestroy(id);
-            fft(error);
+            throw;
         }
     }
     ~Plan() { cufftDestroy(id); }
@@ -138,6 +141,7 @@ public:
         : nfft_(nfft), hop_(hop), max_push_(max_push), batch_(batch), plan_(nfft, batch, stream_.id)
     {
         while ((1 << log2n_) < nfft) ++log2n_;
+        work_ = device_array<cufftComplex>((size_t)nfft * batch);      // 가장 큰 것부터. 모자라면 여기서 바로 실패한다
         const size_t samples = (size_t)nfft - 1 + max_push;            // 가장 긴 꼬리 + 가장 큰 블록
         host_ = host_array<short2>(samples, copy ? cudaHostAllocDefault : cudaHostAllocMapped);
         if (copy) {
@@ -148,7 +152,6 @@ public:
             cuda(cudaHostGetDevicePointer(&p, host_.get(), 0));
             input_ = static_cast<short2 *>(p);
         }
-        work_ = device_array<cufftComplex>((size_t)nfft * batch);
         window_ = device_array<float>(nfft);
         sum_ = device_array<double>(nfft);
         peak_ = device_array<float>(nfft);
@@ -225,6 +228,7 @@ private:
     {
         if (copy_) cuda(cudaMemcpyAsync(copy_.get(), host_.get(), total * sizeof(short2), cudaMemcpyHostToDevice, stream_.id));
         const unsigned groups = (unsigned)nfft_ / THREADS;
+        cudaGetLastError();                   // 앞서 다른 곳에서 난 오류가 남아 있으면 지운다. 아래에서 이 커널의 오류로 읽지 않게
         window_frames<<<groups * batch_, THREADS, 0, stream_.id>>>(input_, window_.get(), work_.get(), log2n_, hop_, frames);
         cuda(cudaGetLastError());
         fft(cufftExecC2C(plan_.id, work_.get(), work_.get(), CUFFT_FORWARD));

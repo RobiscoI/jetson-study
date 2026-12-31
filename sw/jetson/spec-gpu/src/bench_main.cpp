@@ -3,7 +3,7 @@
 //   specgpu_bench --nfft 4096 --overlap 50 --fs 25600000 --blocks 2000 --skip 10
 //
 // 재는 것: 블록마다 sg_push(와 그 블록에서 한 sg_take)에 걸린 시간. 실시간 비율은 그 시간을 블록의 샘플이
-// 들어오는 시간으로 나눈 것이다. 1보다 작으면 들어오는 속도를 따라간다. 옵션은 usage에 있다.
+// 들어오는 시간으로 나눈 것이다. 1보다 작으면 들어오는 속도를 따라간다. 옵션은 USAGE에, JSON의 칸은 README에 있다.
 #include "specgpu.h"
 
 #include <algorithm>
@@ -32,7 +32,7 @@ const char *USAGE =
     "  --fs HZ           샘플 속도 (기본 25600000)\n"
     "  --block-bytes B   블록 크기, 4의 배수 (기본 262144)\n"
     "  --blocks N        재는 블록 수 (기본 2000)\n"
-    "  --skip N          앞에서 빼는 블록 수 (기본 10)\n"
+    "  --skip N          앞에서 빼는 준비 블록 수 (기본 10). 이 동안은 블록마다 결과도 꺼냄\n"
     "  --period-ms T     결과를 꺼내는 주기 (기본 50)\n"
     "  --input FILE      int16 IQ 파일. 주지 않으면 합성 톤(+fs/16, -6.02 dBFS)과 잡음\n"
     "  --copy            입력을 GPU 메모리로 복사해 읽음. 주지 않으면 호스트 메모리를 바로 읽음\n"
@@ -174,9 +174,10 @@ int run(const Options &o)
     sg_handle h = 0;
     check(sg_create(o.nfft, hop, samples, FULL_SCALE, o.copy ? SG_INPUT_COPY : SG_INPUT_MAPPED, &h));
     std::vector<float> avg(o.nfft, -200.0f), peak(o.nfft);               // sg_take는 프레임이 없으면 건드리지 않는다: 늘 마지막 결과
-    std::vector<double> push_us, take_us, both_us;
+    std::vector<double> push_us, take_us, both_us, with_take_us;
     push_us.reserve(o.blocks);
     both_us.reserve(o.blocks);
+    double skipped_max_us = -1.0, total_us = 0.0;
     int64_t frames = 0, waiting = 0;
     const Clock::time_point start = Clock::now();
     for (int b = 0; b < o.skip + o.blocks; ++b) {
@@ -185,16 +186,25 @@ int run(const Options &o)
         check(sg_push(h, &iq[(size_t)(b % pool) * samples * 2], samples));
         const Clock::time_point t1 = Clock::now();
         waiting += samples;
-        const bool due = waiting >= period;
+        const bool warming = b < o.skip;                                // 넣기와 꺼내기의 첫 준비를 재는 값에서 뺀다
+        const bool due = warming || waiting >= period;
         if (due) {
             check(sg_take(h, avg.data(), peak.data(), &frames));
             waiting = 0;
         }
         const Clock::time_point t2 = Clock::now();
-        if (b < o.skip) continue;
+        const double both = us(t2 - t0);
+        if (warming) {
+            skipped_max_us = std::max(skipped_max_us, both);
+            continue;
+        }
         push_us.push_back(us(t1 - t0));
-        if (due) take_us.push_back(us(t2 - t1));
-        both_us.push_back(us(t2 - t0));
+        both_us.push_back(both);
+        total_us += both;
+        if (due) {
+            take_us.push_back(us(t2 - t1));
+            with_take_us.push_back(both);
+        }
     }
     const double elapsed_s = us(Clock::now() - start) / 1e6;
     check(sg_take(h, avg.data(), peak.data(), &frames));                 // 주기를 못 채운 나머지. 재는 값에 넣지 않는다
@@ -210,11 +220,14 @@ int run(const Options &o)
                 "\"blocks\": %d, \"skipped\": %d, ",
                 quoted(sg_version()).c_str(), quoted(name).c_str(), o.copy ? "copy" : "mapped", o.nfft, o.overlap, o.fs, o.block_bytes,
                 samples, block_us / 1e3, o.period_ms, o.pace ? "true" : "false", o.blocks, o.skip);
-    std::printf("\"push_us\": %s, \"take_us\": %s, \"block_us\": %s, \"ratio\": %s, ", summary(push_us, 1.0, "%.1f").c_str(),
-                summary(take_us, 1.0, "%.1f").c_str(), summary(both_us, 1.0, "%.1f").c_str(),
-                summary(both_us, 1.0 / block_us, "%.5f").c_str());
+    std::printf("\"push_us\": %s, \"take_us\": %s, \"block_us\": %s, \"ratio\": %s, \"ratio_with_take\": %s, \"ratio_total\": %.5f, ",
+                summary(push_us, 1.0, "%.1f").c_str(), summary(take_us, 1.0, "%.1f").c_str(), summary(both_us, 1.0, "%.1f").c_str(),
+                summary(both_us, 1.0 / block_us, "%.5f").c_str(), summary(with_take_us, 1.0 / block_us, "%.5f").c_str(),
+                total_us / (block_us * o.blocks));
+    if (o.skip) std::printf("\"skipped_max_us\": %.1f, ", skipped_max_us);
+    else std::printf("\"skipped_max_us\": null, ");
     std::printf("\"elapsed_s\": %.3f, \"samples_in\": %llu, \"frames_done\": %llu, \"frames_expected\": %llu, "
-                "\"samples_unused\": %llu, \"peak_hz\": %.6g, \"peak_dbfs\": %.3f, \"rss_peak_kb\": %ld}\n",
+                "\"samples_unused\": %llu, \"peak_hz\": %.10g, \"peak_dbfs\": %.3f, \"rss_peak_kb\": %ld}\n",
                 elapsed_s, (unsigned long long)c.samples_in, (unsigned long long)c.frames_done, (unsigned long long)expected,
                 (unsigned long long)c.samples_unused, (double)(top - o.nfft / 2) * o.fs / o.nfft, avg[top], peak_rss_kb());
     return 0;

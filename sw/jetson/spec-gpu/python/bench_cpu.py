@@ -1,4 +1,6 @@
-"""specgpu_bench와 같은 조건으로 CPU 기준 구현(numpy, sw/shared/spec/allframes.py)을 재는 프로그램(NFR-02의 CPU 값).
+"""specgpu_bench와 같은 블록, 주기, 입력으로 CPU 기준 구현(numpy, sw/shared/spec/allframes.py)을 재는 프로그램(NFR-02의 CPU 값).
+
+기준 구현은 배정밀도이고 한 프로세스로 돌며 빠르게 만든 것이 아니다. 이 값은 CPU로 낼 수 있는 한계가 아니다.
 
     python3 sw/jetson/spec-gpu/python/bench_cpu.py --nfft 4096 --overlap 50 --blocks 200 --skip 3
 
@@ -86,7 +88,7 @@ def run(options):
     iq = make_input(options.input, pool * samples)
 
     frames = allframes.AllFrames(options.nfft, hop, FULL_SCALE)
-    push_us, take_us, both_us = [], [], []
+    skipped_us, push_us, take_us, both_us, with_take_us = [], [], [], [], []
     last, waiting, clock = None, 0, time.perf_counter
     start = clock()
     for b in range(total):
@@ -97,17 +99,21 @@ def run(options):
         frames.push(block, b * samples)
         t1 = clock()
         waiting += samples
-        due = waiting >= period
+        warming = b < options.skip              # 넣기와 꺼내기의 첫 준비를 재는 값에서 뺀다
+        due = warming or waiting >= period
         if due:
             last = frames.take() or last
             waiting = 0
         t2 = clock()
-        if b < options.skip:
+        both = 1e6 * (t2 - t0)
+        if warming:
+            skipped_us.append(both)
             continue
         push_us.append(1e6 * (t1 - t0))
+        both_us.append(both)
         if due:
             take_us.append(1e6 * (t2 - t1))
-        both_us.append(1e6 * (t2 - t0))
+            with_take_us.append(both)
     elapsed = clock() - start
     last = frames.take() or last            # 주기를 못 채운 나머지. 재는 값에 넣지 않는다
     top = int(np.argmax(last.avg)) if last else 0
@@ -117,7 +123,9 @@ def run(options):
         ("block_samples", samples), ("block_ms", round(1e3 * block_s, 6)), ("period_ms", options.period_ms),
         ("paced", options.pace), ("blocks", options.blocks), ("skipped", options.skip),
         ("push_us", summary(push_us)), ("take_us", summary(take_us)), ("block_us", summary(both_us)),
-        ("ratio", summary(both_us, 1e-6 / block_s, 5)), ("elapsed_s", round(elapsed, 3)),
+        ("ratio", summary(both_us, 1e-6 / block_s, 5)), ("ratio_with_take", summary(with_take_us, 1e-6 / block_s, 5)),
+        ("ratio_total", round(1e-6 * sum(both_us) / (block_s * options.blocks), 5)),
+        ("skipped_max_us", round(max(skipped_us), 1) if skipped_us else None), ("elapsed_s", round(elapsed, 3)),
         ("samples_in", frames.samples_in), ("frames_done", frames.frames_done),
         ("frames_expected", max(0, (frames.samples_in - options.nfft) // hop + 1)),
         ("samples_unused", frames.samples_unused),

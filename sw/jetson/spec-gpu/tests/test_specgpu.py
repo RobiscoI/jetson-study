@@ -90,23 +90,31 @@ class TestAccuracy(unittest.TestCase):
         self.check(True)
 
     def test_next_to_a_loud_tone(self):
-        """0 dBFS에 가까운 톤 옆의 작은 칸. 단정밀도 FFT의 한계가 드러나는 곳이라 기준을 둘로 나눈다.
+        """0 dBFS에 가까운 톤과 함께 있는 -100 dBFS 근처의 칸. 단정밀도 FFT의 오차가 드러나는 곳이다.
 
-        가장 큰 칸에서 90 dB 안쪽이면 0.01 dB. 그보다 작고 -100 dBFS 이상인 칸은 0.01 dB를 넘을 수 있다
-        (NFR-01을 채우지 못하는 조건. 측정 기록에 적는다). 여기서는 0.05 dB를 넘지 않는지만 본다.
+        평균은 0.01 dB 안이다. 최대 유지는 가장 큰 칸에서 85 dB 안쪽만 0.01 dB 안이고, 그보다 작은 칸은 넘을 수
+        있다(NFR-01을 채우지 못하는 조건. 측정 기록에 적는다). 그런 칸은 0.05 dB를 넘지 않는지만 본다.
         """
         for nfft in SIZES:
-            _, iq, full_scale = compare.loud_tone(nfft, 5 * BLOCK)
-            for overlap in OVERLAPS:
-                case = "{}점 {}%".format(nfft, overlap)
-                want = compare.reference(iq, nfft, overlap, full_scale)
-                self.assertGreater(want.avg.max(), -2.0, case)                   # 입력이 정말 까다로운가
-                self.assertGreater(np.count_nonzero((want.avg >= -100.0) & (want.avg < -90.0)), nfft // 2, case)
-                got = compare.on_gpu(iq, nfft, overlap, full_scale)
-                near = compare.worst(want, got, want.peak.max() - compare.NEAR_DB)
-                self.assertLessEqual(max(near.avg_db, near.peak_db), LIMIT_DB, "{} {}".format(case, near))
-                every = compare.worst(want, got)
-                self.assertLessEqual(max(every.avg_db, every.peak_db), 0.05, "{} {}".format(case, every))
+            for name, iq, full_scale in compare.loud_tones(nfft, 5 * BLOCK):
+                for overlap in OVERLAPS:
+                    case = "{}점 {}% {}".format(nfft, overlap, name)
+                    want = compare.reference(iq, nfft, overlap, full_scale)
+                    self.assertGreater(want.avg.max(), -2.0, case)               # 입력이 정말 까다로운가
+                    self.assertGreater(np.count_nonzero((want.peak >= -100.0) & (want.peak < -85.0)), nfft // 10, case)
+                    got = compare.on_gpu(iq, nfft, overlap, full_scale)
+                    every = compare.worst(want, got)
+                    near = compare.worst(want, got, want.peak.max() - compare.NEAR_DB)
+                    self.assertLessEqual(max(every.avg_db, near.peak_db), LIMIT_DB, "{} {} {}".format(case, every, near))
+                    self.assertLessEqual(every.peak_db, 0.05, "{} {}".format(case, every))
+
+    def test_compare_sees_extra_peaks(self):
+        """견주는 도구의 확인: 기준에는 없고 GPU에만 있는 봉우리도 차이로 본다."""
+        want = compare.reference(tone(0.125, 1000.0, 4096), 1024, 0, 2048.0)
+        avg = want.avg.copy()
+        avg[100] = -60.0
+        self.assertGreater(compare.worst(want, want._replace(avg=avg)).avg_db, 100.0)
+        self.assertEqual(compare.worst(want, want)[:2], (0.0, 0.0))
 
     def test_many_frames(self):
         """백만 장을 합쳐도 평균이 밀리지 않는다(합은 배정밀도).
@@ -232,6 +240,38 @@ class TestGap(unittest.TestCase):
             self.assertEqual(gpu.counters().samples_unused, 692)
 
 
+    def test_first_sample_from_counters(self):
+        """README의 방법: 라이브러리가 주지 않는 '결과의 첫 샘플 번호'를 부르는 쪽이 계수기로 셈한다."""
+        rng = np.random.RandomState(7)
+        want = allframes.AllFrames(1024, 512, 32767.0)
+        results = gaps_inside = 0
+        with specgpu.SpecGpu(1024, 512, 32767.0, 4000) as gpu:
+            number = 0                                      # 다음 블록의 첫 샘플 번호
+            begin, begin_frames, first = 0, 0, None         # 이어진 구간의 시작 번호, 그때의 frames_done, 결과의 첫 샘플
+            for _ in range(300):
+                if rng.randint(4) == 0:
+                    number += rng.randint(1, 9999)
+                    gpu.gap()
+                    begin, begin_frames = number, gpu.counters().frames_done
+                    gaps_inside += first is not None
+                block = np.zeros((rng.randint(1, 4000), 2), np.int16)
+                before = gpu.counters().frames_done
+                gpu.push(block)
+                if first is None and gpu.counters().frames_done > before:
+                    first = begin + (before - begin_frames) * 512
+                want.push(block, number)
+                number += len(block)
+                if rng.randint(3) == 0:
+                    a, b = want.take(), gpu.take()
+                    self.assertEqual(a is None, b is None)
+                    if a:
+                        self.assertEqual((a.first_sample, a.frames), (first, b.frames))
+                        results += 1
+                        first = None
+        self.assertGreater(results, 50)
+        self.assertGreater(gaps_inside, 10)                 # 결과 하나의 가운데에서 끊긴 경우도 들었는가
+
+
 class TestCounters(unittest.TestCase):
     def test_push_time_adds_up(self):
         block = np.zeros((BLOCK, 2), np.int16)
@@ -325,6 +365,29 @@ class TestErrors(unittest.TestCase):
             gpu.push(iq[1500:])                # 그 뒤에도 이어서 쓸 수 있다
             got = gpu.take()
         self.assertLessEqual(max(compare.worst(compare.reference(iq, 1024, 50, 32767.0), got)[:2]), LIMIT_DB)
+
+    def test_other_errors_do_not_stick(self):
+        """GPU 메모리가 모자라 만들지 못한 뒤에도, 다른 CUDA 코드가 오류를 남긴 뒤에도, 멀쩡한 핸들은 그대로 돈다."""
+        iq = noise(5000, 300.0)
+        want = compare.reference(iq, 1024, 50, 32767.0)
+
+        def too_big():
+            code, handle = self.create(hop=256, max_push=260000000)                 # GPU 메모리 8.3 GB. 젯슨 전체보다 크다
+            self.assertGreaterEqual(code, 1000)
+            self.assertEqual(handle.value, 0)
+
+        def elsewhere():
+            self.assertNotEqual(ctypes.CDLL("libcudart.so.12").cudaSetDevice(99), 0)
+
+        with specgpu.SpecGpu(1024, 512, 32767.0, 5000) as gpu:
+            for spoil in (too_big, elsewhere):
+                spoil()
+                gpu.push(iq)
+                spoil()
+                self.assertLessEqual(max(compare.worst(want, gpu.take())[:2]), LIMIT_DB)
+                gpu.gap()
+            too_big()
+            self.assertLessEqual(max(compare.worst(want, compare.on_gpu(iq, 1024, 50, 32767.0))[:2]), LIMIT_DB)
 
     def test_push_and_take_arguments(self):
         code, handle = self.create()
