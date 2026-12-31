@@ -22,6 +22,7 @@ PANEL_WIDTH = 430
 PLOT_MARGINS = (6, 8, 1, 1)  # 그래프 안쪽 여백(왼쪽, 위, 오른쪽, 아래). 없으면 pyqtgraph 0.14가 한글 축 이름의 왼쪽과 맨 위 눈금을 자른다
 FONT = ("Malgun Gothic", 9)  # Windows의 기본 글꼴(굴림)은 작은 글자에서 소수점이 쉼표처럼 보인다
 AVG_COLOR, PEAK_COLOR, HOLD_COLOR = (255, 255, 0), (0, 200, 255), (255, 110, 110)
+REFRESH_MS = 20              # 새 결과가 왔는지 보는 간격. 결과의 간격(50 ms쯤)과 비슷하면 둘이 한꺼번에 와 하나를 건너뛴다
 CLOSE_WAIT_S = 2.0           # 창을 닫을 때 받는 스레드가 끝나기를 기다리는 시간
 
 
@@ -68,7 +69,7 @@ class SpecWindow(QtWidgets.QMainWindow):
         self.timer = QtCore.QTimer(self)
         self.timer.setTimerType(QtCore.Qt.PreciseTimer)   # 기본 시계는 Windows에서 50 ms가 62 ms쯤으로 늘어난다
         self.timer.timeout.connect(self.on_timer)
-        self.timer.start(viewer.REFRESH_MS)
+        self.timer.start(REFRESH_MS)
         if args.start:
             QtCore.QTimer.singleShot(0, self.on_connect)
         if args.duration > 0:
