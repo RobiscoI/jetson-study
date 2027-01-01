@@ -9,7 +9,7 @@
 | 순서 | 할 일 | 하는 사람 | 요구사항 |
 | --- | --- | --- | --- |
 | 1 | Orin의 `apt-get --print-uris`로 21개 파일의 주소와 해시를 얻고, PC에서 받아 해시를 확인한 뒤 옮긴다. 설치 없이 결과만 보는 모의 실행(`apt-get -s`)을 다시 한다 | AI 도우미 | FR-01 |
-| 2 | 설치 명령(`sudo apt-get install --no-install-recommends --no-upgrade ./*.deb`) 실행 | **사용자** | FR-01 |
+| 2 | 설치 명령(`sudo apt-get install --no-install-recommends --no-upgrade ./*.deb`. 이대로는 인터넷에서 받으려다 멈춰 고침: `sw/jetson/iq-viewer/README.md`) 실행 | **사용자** | FR-01 |
 | 3 | 저장소의 `sw/`를 Orin의 `~/jetson-study/`로 옮기고 단위 시험 전체를 돌린다 | AI 도우미 | FR-02 |
 | 4 | 실패한 것만 고친다. pyqtgraph 0.10에서도 되는 방법으로만 고치고, 버전에 따라 갈라야 하면 한곳에 모은다 | AI 도우미 | FR-02 |
 | 5 | USB 연결로 `fw_board.py`의 신호를 받아 VNC 화면에 띄운다 | AI 도우미, 화면 확인은 **사용자** | FR-04 |
@@ -21,19 +21,21 @@
 
 ### 바꿀 파일
 
-- [x] `sw/jetson/iq-viewer/iqviewer/window.py`: pyqtgraph 0.12.4에서 실패한 시험은 없었음. Orin 화면에서 왼쪽 칸이 잘리는 결함을 고침(`fa41c4a`). 머리의 버전 설명은 설치된 패키지로 확인한 뒤 고침
+- [x] `sw/jetson/iq-viewer/iqviewer/window.py`: pyqtgraph 0.12.4에서 실패한 시험은 없었음. Orin 화면에서 왼쪽 칸이 잘리는 결함을 고침(`fa41c4a`). 머리의 버전 설명은 설치된 패키지로 확인한 뒤 2027-01-01에 고침(글만)
 - [x] `sw/jetson/iq-viewer/tests/`: 잘림을 잡는 시험 하나를 더함(250개)
+- [x] `sw/shared/sdrp/tests/test_fw_board.py`: Orin에서 한 번 난 오류의 원인(시험의 결함)을 고침. 순서 4의 "실패한 것만 고친다"에 따른 것이다. 이 목록에 없던 파일이고, 2027-01-01의 3.4 승인 때 커밋을 승인받음
 - [x] `sw/jetson/iq-viewer/README.md`: Orin에서 설치하고 실행하는 방법(VNC에서는 `DISPLAY=:1`) (`587b6a9`)
 - [x] `.claude/skills/jetson-preflight/SKILL.md`: 모델과 L4T 판정에 Orin(R36)을 더함 (`587b6a9`)
 - [x] `docs/aidlc/rules.md` 66행: Orin의 버전을 더함 (`587b6a9`)
-- [ ] `docs/environment.md`: 설치한 패키지와 유선 연결
+- [x] `docs/environment.md`: 설치한 패키지와 유선 연결 (2027-01-01)
+- [x] `docs/chain-budget.md`: 유선에서 잰 값. 이 목록에 없던 파일이고, 2027-01-01의 3.4 승인 때 커밋을 승인받음
 - [x] `sw/host/qemu-7020/`: 가짜 보드, 빌드·실행 스크립트, README (Q1 A)
 
 ### 시험 방법
 
-- [ ] PC: Python 3.6 문법 검사, 단위 시험(창 시험은 PC에 PyQt5가 없어 건너뜀)
-- [x] Orin: 표시기와 공통 모듈 단위 시험 전체(설치 전, 풀어 둔 패키지로: 250개와 59개 통과. 설치 뒤 다시 돌림). 앞서 한 번 실패한 `test_t8_second_client_while_streaming`은 원인을 따로 적음
-- [-] Orin: 합성 신호를 받아 톤의 주파수와 빠진 샘플 확인(USB, 유선) — USB는 함([`measurements.md`](measurements.md)), 유선은 남음
+- [x] PC: Python 3.6 문법 검사(`.py` 28개를 3.6 문법으로 읽어 오류 0, 고친 두 파일은 Python 3.6.9에서 컴파일됨), 단위 시험(2027-01-01. 작업용 PC에 PyQt5가 설치돼 있어 창 시험까지 돌림: 250개와 59개 통과)
+- [x] Orin: 표시기와 공통 모듈 단위 시험 전체(설치 전, 풀어 둔 패키지로: 250개와 59개 통과. 설치 뒤 2027-01-01에 다시 돌려 통과). 앞서 한 번 실패한 `test_t8_second_client_while_streaming`의 원인은 [`measurements.md`](measurements.md) "발견한 것" 4
+- [x] Orin: 합성 신호를 받아 톤의 주파수와 빠진 샘플 확인(USB, 유선) — [`measurements.md`](measurements.md). USB는 설치된 패키지로 다시 했고, 유선은 2027-01-01에 함
 - [ ] Nano: 이번에는 하지 않음. "Nano 미확인"으로 적음
 
 ### 되돌리는 방법
@@ -49,7 +51,7 @@
 
 ## 순서 10 계획 (초안, 승인 전)
 
-2026-12-30 02:10에 AI 도우미가 쓴 초안이다. 사용자가 승인하기 전에는 코드를 쓰지 않는다. 순서 5는 설치 전에 풀어 둔 패키지로 한 것이라, 설치된 패키지로 다시 확인한 뒤에 시작하는 것을 권장한다.
+2026-12-30 02:10에 AI 도우미가 쓴 초안이다. 사용자가 승인하기 전에는 코드를 쓰지 않는다. 순서 5는 설치 전에 풀어 둔 패키지로 한 것이라, 설치된 패키지로 다시 확인한 뒤에 시작하는 것을 권장한다(2027-01-01에 다시 확인함).
 
 ### 목표 (FR-08)
 
@@ -86,4 +88,4 @@ MATLAB에서 만든 파형(변조 신호, Wi-Fi, 블루투스)을 QEMU 안의 �
 | Q10-1 | 첫 파형 | SG의 QPSK(원본과 비교하기 쉬움) → Wi-Fi 20 MHz → 블루투스 도약 버스트 순서 |
 | Q10-2 | MATLAB 쪽 파일을 두는 곳 | `sw/host/qemu-7020/`(SG 본체는 고치지 않음. 다른 작업 261203과 겹치지 않게) |
 | Q10-3 | 블루투스 파형 | `docs/environment.md`의 툴박스 목록(2026-12-05)에 WLAN Toolbox는 있고 Bluetooth Toolbox는 없다. GFSK 버스트를 Communications Toolbox로 직접 만들어 도약시킴 |
-| Q10-4 | 시작 시기 | 패키지 설치와 설치 뒤 재확인이 끝난 다음 |
+| Q10-4 | 시작 시기 | 패키지 설치와 설치 뒤 재확인이 끝난 다음(2027-01-01에 끝남) |

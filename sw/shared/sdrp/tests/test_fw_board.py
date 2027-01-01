@@ -175,6 +175,16 @@ class Case(unittest.TestCase):
         self.addCleanup(pc.close)
         return pc
 
+    def refused(self):
+        """새로 접속하면 끊기는가. 보드가 받자마자 RST로 끊으므로 connect()가 끝나기 전에 끊길 수도 있다.
+
+        그때는 connect()가 ConnectionResetError를 낸다(Jetson Orin에서 3,000번 중 2번, 작업 261230-orin-port).
+        """
+        try:
+            return self.pc().dropped()
+        except DROPPED:
+            return True
+
     def assert_tone(self, values, amplitude, turns_per_16):
         """진폭과, 이웃한 샘플 사이의 위상 증가가 맞는지 본다(메시지 경계를 넘어서도)."""
         step = 2 * math.pi * turns_per_16 / 16.0
@@ -474,8 +484,7 @@ class TestPaced(Case):
         first.config()
         first.start()
         first.data()
-        second = self.pc()
-        self.assertTrue(second.dropped())
+        self.assertTrue(self.refused())
         before = first.data()[0]
         self.assertEqual(first.data()[0], before + 4096)
         first.send(sdrp.T_STOP)
