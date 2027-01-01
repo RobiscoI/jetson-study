@@ -789,7 +789,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _print_status(self, stats, results):
         """상태 한 줄(1초마다와 상태가 바뀔 때). 측정 기록에서 상태가 바뀐 시각을 찾는 데 쓴다."""
-        clock = time.strftime("%H:%M:%S") + ".{:03d}".format(int((time.time() % 1) * 1000))
+        now = time.time()      # 초와 밀리초를 한 번에 읽는다. strftime()이 스스로 읽는 초는 몇 ms 늦게 바뀐다
+        clock = time.strftime("%H:%M:%S", time.localtime(now)) + ".{:03d}".format(int(now % 1 * 1000))
         if stats is None:
             print("{} 정지(시작 전)".format(clock))
         else:

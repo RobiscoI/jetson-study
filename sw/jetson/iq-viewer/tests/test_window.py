@@ -4,12 +4,15 @@
   QT_QPA_PLATFORM=offscreen PYTHONPATH=<pyqtgraph를 푼 폴더> python3 -m unittest discover -s sw/jetson/iq-viewer/tests -v
 QT_QPA_PLATFORM이 없으면 이 시험이 offscreen으로 정한다(모니터에 창을 띄우지 않는다).
 """
+import contextlib
+import io
 import json
 import os
 import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -714,6 +717,20 @@ class StatusAndLayoutWindowTest(unittest.TestCase):
         win.refresh()
         self.assertEqual(win.status_level, view.LEVEL_BAD)
         self.assertTrue(win.status_strip.text().startswith("설정 거부 · 보드가 설정을 거부함"), win.status_strip.text())
+
+    def test_printed_clock_comes_from_one_reading(self):
+        """출력하는 줄의 초와 밀리초는 한 번 읽은 시각에서 나온다(작업 261230-orin-port).
+
+        Orin에서 strftime()이 스스로 읽는 초는 실제보다 3.75 ms쯤 늦게 바뀐다. 초와 밀리초를 따로 읽었을 때는
+        그 사이에 찍힌 줄의 시각이 1초 일렀다(11시간에 여덟 줄).
+        """
+        win = self.make([])
+        moment = 1800000000.0025                                 # 초가 바뀐 지 2.5 ms
+        out = io.StringIO()
+        with mock.patch.object(self.window.time, "time", return_value=moment), contextlib.redirect_stdout(out):
+            win._print_status(None, None)
+        clock = time.strftime("%H:%M:%S", time.localtime(moment)) + ".002"
+        self.assertEqual(out.getvalue(), clock + " 정지(시작 전)\n")
 
     def test_status_strip_height_is_fixed(self):
         win = self.make([])
