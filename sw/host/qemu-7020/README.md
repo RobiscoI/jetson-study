@@ -119,6 +119,13 @@ QEMU의 타이머는 100 MHz로 센다(펌웨어는 CPU 클럭의 절반으로 �
 - 2채널 32블록: 순서와 연속성 통과, RX1 +0.32 MHz, RX2 −0.16 MHz
 - Orin Nano Super에서 받기(SSH 터널)는 옮기기 전의 같은 파일로 확인했다(검토 기록)
 
+2027-01-02, 파형을 넣는 기능(커밋 `83104d6`), 같은 PC와 팀 펌웨어, MATLAB이 만든 합성 파형.
+
+- `qpsk`, `wifi`, `bt`를 1채널로 1,280블록씩 받음: 원본 파일과 다른 샘플 0, 끊김 0, seq 오류 0. `qpsk`는 2채널도 같음
+- Jetson Orin Nano Super의 표시기로 셋을 60초씩 받음(SSH 터널): 빠진 샘플 0. 화면의 폭과 채널이 원본과 맞음(표시기가 저장한 창 그림으로 봄)
+- 실제로 받은 속도는 셋 다 0.64 MS/s쯤이다. 표시기의 "늦음"은 계속 커지지만 천천히 내보내서 생기는 것이다
+- 자세한 기록: [`measurements.md`](../../../docs/aidlc/intents/261230-orin-port/construction/orin-port/measurements.md)의 "Q"
+
 젯슨 Nano 2GB에서는 받아 보지 않았다.
 
 ## 출처와 라이선스

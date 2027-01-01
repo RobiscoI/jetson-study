@@ -104,5 +104,10 @@ MATLAB에서 만든 파형(변조 신호, Wi-Fi, 블루투스)을 QEMU 안의 �
 | Orin까지 가는 길 | `run_qemu.ps1 -Listen` 대신 SSH 터널(`ssh -R 15000:127.0.0.1:15000`) | PC의 방화벽 규칙을 더하지 않아도 된다. 계획의 표와 다르다 |
 | 블루투스 파형을 만드는 법 | Communications Toolbox의 변조기 대신 Signal Processing Toolbox의 `gaussdesign`과 위상 누적으로 | 세 줄로 되고, 채널을 옮기는 것은 어느 쪽이든 직접 만들어야 한다 |
 | 더 만든 파일 | `make_waveform.m`, `check_waveform.py`, `tests/` | 계획의 "MATLAB 함수와 시험", "Python 확인 도구" |
+| 블루투스 버스트의 양 끝 | 2 us에 걸쳐 켜고 끈다 | 한순간에 켜고 끄면 수신 대역 전체로 새어 워터폴에 가로줄이 보인다(Orin의 표시기가 저장한 창 그림에서 보고 고침) |
 
 파형의 내용은 `sw/host/qemu-7020/README.md`에 적는다.
+
+### 결과
+
+2027-01-02에 구현하고 시험함(커밋 `83104d6`). 계획의 시험을 사용자의 화면 확인만 빼고 모두 했고, 결과는 [`measurements.md`](measurements.md)의 "Q"에 있다.
