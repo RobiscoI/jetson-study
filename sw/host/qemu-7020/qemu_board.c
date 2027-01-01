@@ -7,6 +7,7 @@
  *   1. AD9361 설정값: 쓴 값을 기억했다가 그대로 돌려준다(칩, SPI, RF 없음).
  *   2. axi_ad9361 ADC 코어: overflow 비트 하나만 있다.
  *   3. axi_dmac: ID 4개짜리 대기열. fs에 맞춘 시각이 되면 버퍼에 합성 IQ를 채우고 완료 비트를 세운다.
+ *      합성 IQ는 run_qemu.ps1 -Waveform으로 넣은 파일이고, 파일이 없으면 톤이다.
  * 나머지(main, icd_server, rx_stream, rx_config, tcp_control, lwIP, GEM/PHY 드라이버)는 팀 코드 그대로다.
  */
 #include <errno.h>
@@ -117,6 +118,29 @@ static void make_patterns(void)
     }
 }
 
+/* ---------- 합성 IQ: 파일에서 읽은 파형 ----------
+ * QEMU가 시작할 때 파일을 WAVE_IQ에, 표식과 블록 수를 WAVE_INFO에 올려 둔다(-device loader, run_qemu.ps1).
+ * 펌웨어가 쓰는 DDR은 0x05300000 아래라 겹치지 않는다. 주소와 표식을 바꾸면 run_qemu.ps1도 함께 고친다. */
+#define WAVE_INFO ((const uint32_t *)0x10000000U) /* [0] 표식, [1] BLOCK_BYTES 블록 수 */
+#define WAVE_IQ ((const int16_t *)0x10100000U)    /* 한 채널의 I, Q */
+#define WAVE_MARK 0x36315149U                     /* "IQ16" */
+static uint32_t wave_samples; /* 0이면 파일이 없어 톤을 낸다 */
+static uint32_t wave_next;    /* 다음에 낼 파형 샘플. DMA를 멈추면 0으로 */
+
+/* *next부터 이어서 내고, 파형이 끝나면 처음으로 돌아간다. 2채널이면 두 채널에 같은 샘플을 넣는다. */
+static void fill_iq(int16_t *iq, uint32_t bytes, uint32_t *next)
+{
+    uint32_t channels = rx_config_active_channels(), n, c;
+    if (!wave_samples) {
+        memcpy(iq, pattern[rx_config_rx_mask()], bytes);
+        return;
+    }
+    for (n = bytes / (4U * channels); n; n--) {
+        for (c = 0; c < channels; c++, iq += 2) memcpy(iq, &WAVE_IQ[2U * *next], 4);
+        if (++*next == wave_samples) *next = 0;
+    }
+}
+
 /* ---------- 3. axi_dmac: 제출 -> fs에 맞춘 시각에 채우고 완료 ---------- */
 static struct axi_dmac fake_dmac = {
     .name = "qemu_rx_dma", .direction = DMA_DEV_TO_MEM, .max_length = 0xFFFFFFU
@@ -132,7 +156,7 @@ static void dma_service(void)
     XTime now;
     XTime_GetTime(&now);
     while (q_count && queue[q_head].end <= now) {
-        memcpy((void *)(uintptr_t)queue[q_head].addr, pattern[rx_config_rx_mask()], queue[q_head].bytes);
+        fill_iq((int16_t *)(uintptr_t)queue[q_head].addr, queue[q_head].bytes, &wave_next);
         dma_done |= 1U << queue[q_head].id;
         q_head = (q_head + 1) & 3U;
         q_count--;
@@ -189,6 +213,7 @@ void axi_dmac_transfer_stop(struct axi_dmac *dmac)
     q_head = q_count = 0;
     dma_started = 0;
     dma_next_id = dma_done = 0;
+    wave_next = 0;
 }
 
 /* ---------- rx_board.h가 정한 네 함수 ---------- */
@@ -197,7 +222,9 @@ static uint32_t captures;
 
 int rx_board_init(struct ad9361_rf_phy **phy, struct axi_dmac **dma)
 {
-    printf("QEMU_BOARD fake=AD9361,ADC,DMAC iq=synthetic rf=none slow=%d\r\n", QEMU_SLOW);
+    if (WAVE_INFO[0] == WAVE_MARK) wave_samples = WAVE_INFO[1] * (BLOCK_BYTES / 4U);
+    printf("QEMU_BOARD fake=AD9361,ADC,DMAC iq=synthetic rf=none slow=%d wave_samples=%" PRIu32 "\r\n",
+           QEMU_SLOW, wave_samples);
     make_patterns();
     *phy = &fake_phy;
     *dma = &fake_dmac;
@@ -208,7 +235,8 @@ int rx_board_restore_io(void) { return 0; }
 
 int rx_board_capture_snapshot(void)
 {
-    memcpy(snapshot, pattern[rx_config_rx_mask()], sizeof(snapshot));
+    uint32_t first = 0;
+    fill_iq(snapshot, sizeof(snapshot), &first);
     captures++;
     printf("CAPTURE snapshot=%" PRIu32 " samples=%u rx_mask=%u I0=%d Q0=%d source=qemu\r\n",
            captures, (unsigned)(RX_CAPTURE_SAMPLES / rx_config_active_channels()),
