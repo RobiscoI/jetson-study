@@ -142,6 +142,8 @@ export PYTHONPATH=$R/usr/lib/python3/dist-packages
 export QT_PLUGIN_PATH=$R/usr/lib/aarch64-linux-gnu/qt5/plugins
 ```
 
+(2027-01-02 덧붙임: 지금의 Orin에는 이 폴더 `packages/pyqt5-root`가 없다. 패키지를 시스템에 설치한 뒤 2027-01-01 23:19에 작업 261230-orin-port가 사용자 승인을 받아 지웠다. 그래서 위 환경 변수는 쓰지 않는다.)
+
 지금 어느 판인지, 파일이 옮긴 그대로인지는 언제든 이렇게 본다.
 
 ```bash

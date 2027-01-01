@@ -19,8 +19,9 @@
 | `clock_pair.py --target <젯슨> --duration <초> [--every <초>]` | PC | (2026-12-07 더함, D1) 젯슨 `time.monotonic()` − PC `time.perf_counter()`와 두 `time.time()`의 차이를 SSH 통로 하나로 잼(40번 중 왕복이 짧은 5번의 중앙값). 처음·끝(과 `--every`마다) 한 줄씩, 끝에 두 시계의 빠르기 차이(ppm) |
 | `recvq.sh <초> <PC 주소> [포트]` | 젯슨 | (2026-12-07 더함, D2) 표시기 연결의 Recv-Q·Send-Q를 1초마다 적음(`ss -tn`, `sudo` 없음) |
 | `dstats.py <run 폴더> <이름>…` | PC | (2026-12-08 더함) D4–D6 결과 표: 실행마다 분별 "늦음 최대"의 중앙값, 서버에 밀린 양(D3), 보내기 대기열, 젯슨 Recv-Q(D2), 시계 변화(D1). 결과 폴더는 `jetson/<이름>/`, `jetson/<이름>-recvq.tsv`, `pc/<이름>-fw.log`, `pc/<이름>-clock.txt` 꼴 |
-| `lan_driver.sh <단계…>` | PC | (2026-12-24 더함) 유선 "나"의 순서를 한 번에 돌리는 묶음: `header`(환경), `l1`(최대 처리량), `l2`(표시기 4단계), `l2n`(밀린 단계만 창 없이), `l3`(10분 창 3번과 창 없이 1번, D1–D3 함께), `fetch`(결과 가져오기). 서버를 띄우고 젯슨 쪽 스크립트를 SSH로 부릅니다. `HOST=<PC의 유선 주소>`를 환경 변수로 줍니다. 전체는 약 65분(2026-12-24 21:44–22:47에 `header l1`, 이어서 `l2 l3 fetch`로 실행함. 결과 `output/run-101`, 기록 `../measurements.md` "유선 측정"). 그 측정 때의 판은 `header`와 `l1`이 젯슨 화면 보호기를 깨우지 않았습니다(표시기 실행만 `measure.sh`가 깨움). 2026-12-23에 유선용으로 젯슨에 옮겨 둔 `env.sh`와 `header.sh`는 묶음 이름을 `iq-viewer-f9696d6`으로, 묶음과 저장소 사본의 위치를 결과 폴더 안(`d/`, `src/`)으로 고친 것이었습니다(아래 "쓰는 순서" 2의 안내대로 고쳐 씁니다). 같은 밤 23:07–23:40에 USB 쪽 다시 재기(`HOST=<PC의 USB 쪽 주소> RUN=run-115 L3_RUNS="l3-1:gui"`)와 유선 받기만 다시 재기(`RUN=run-116`, `header l1 fetch`)에도 썼다. 그 앞에 두 가지를 더했다: `l1`이 시작 전에 화면 보호기를 깨움, `L3_RUNS="이름:gui\|nogui …"`로 10분 실행 목록을 고름(기본은 창 3번과 창 없이 1번). 새 결과 폴더는 젯슨의 앞선 결과 폴더에서 젯슨 쪽 스크립트를 복사하고 묶음 폴더 `d`와 `src`를 가리키게 해서 준비했다 |
-| `lan_stats.py <run 폴더>` | PC | (2026-12-24 더함) `lan_driver.sh` 결과에서 유선 절의 값을 냄: L1의 중앙값과 범위, L2 단계별 값(온도는 `tegrastats`의 실행 중 최댓값), L3의 자원 값과 "늦음 최대"에서 그 시각의 시계 차이(D1)를 줄마다 뺀 분별 중앙값. `PYTHONIOENCODING=utf-8`을 주고 실행 |
+| `lan_driver.sh <단계…>` | PC | (2026-12-24 더함) 유선 "나"의 순서를 한 번에 돌리는 묶음: `header`(환경), `l1`(최대 처리량), `l2`(표시기 4단계), `l2n`(밀린 단계만 창 없이), `l3`(10분 창 3번과 창 없이 1번, D1–D3 함께), `fetch`(결과 가져오기). 서버를 띄우고 젯슨 쪽 스크립트를 SSH로 부릅니다. `HOST=<PC의 유선 주소>`를 환경 변수로 줍니다. 전체는 약 65분(2026-12-24 21:44–22:47에 `header l1`, 이어서 `l2 l3 fetch`로 실행함. 결과 `output/run-101`, 기록 `../measurements.md` "유선 측정"). 그 측정 때의 판은 `header`와 `l1`이 젯슨 화면 보호기를 깨우지 않았습니다(표시기 실행만 `measure.sh`가 깨움). 2026-12-23에 유선용으로 젯슨에 옮겨 둔 `env.sh`와 `header.sh`는 묶음 이름을 `iq-viewer-f9696d6`으로, 묶음과 저장소 사본의 위치를 결과 폴더 안(`d/`, `src/`)으로 고친 것이었습니다(아래 "쓰는 순서" 2의 안내대로 고쳐 씁니다). 같은 밤 23:07–23:40에 USB 쪽 다시 재기(`HOST=<PC의 USB 쪽 주소> RUN=run-115 L3_RUNS="l3-1:gui"`)와 유선 받기만 다시 재기(`RUN=run-116`, `header l1 fetch`)에도 썼다. 그 앞에 두 가지를 더했다: `l1`이 시작 전에 화면 보호기를 깨움, `L3_RUNS="이름:gui\|nogui …"`로 10분 실행 목록을 고름(기본은 창 3번과 창 없이 1번). 새 결과 폴더는 젯슨의 앞선 결과 폴더에서 젯슨 쪽 스크립트를 복사하고 묶음 폴더 `d`와 `src`를 가리키게 해서 준비했다. 2027-01-02에 `L3_SECS=<초>`(10분 실행의 길이, 기본 600)와 `VOPT="<표시기 옵션>"`을 환경 변수로 줄 수 있게 했다(주지 않으면 전과 같다. 준비 실행과 Orin 측정에 씀) |
+| `lan_stats.py <run 폴더>` | PC | (2026-12-24 더함) `lan_driver.sh` 결과에서 유선 절의 값을 냄: L1의 중앙값과 범위, L2 단계별 값(온도는 `tegrastats`의 실행 중 최댓값), L3의 자원 값과 "늦음 최대"에서 그 시각의 시계 차이(D1)를 줄마다 뺀 분별 중앙값. `PYTHONIOENCODING=utf-8`을 주고 실행. 2027-01-02에 L3의 상태 줄 시각을 PC 시각으로 바꿀 때 첫 시계 읽기의 "젯슨 time − PC time"을 빼게 했다(Orin의 벽시계가 PC와 몇 초 달라서. 그전에는 같다고 보았다) |
+| `orin/env.sh`, `orin/header.sh`, `orin/measure.sh` | Jetson Orin Nano Super | (2027-01-02 더함) 위의 같은 이름 스크립트를 Orin에서 쓰는 꼴. 묶음 대신 적용한 판(`~/jetson-study/releases/iq-viewer/current`)의 `run_viewer.sh`를 `--preset board --start`로 돌리고, 화면은 VNC(`:1`), 화면이 꺼지지 않게 `xset s reset`을 2분마다 한다(설정은 바꾸지 않음). 남기는 파일의 이름이 같아 `lan_stats.py`와 `dstats.py`를 그대로 쓴다 |
 | `pcmon.ps1 -Out <파일> -Stop <멈춤 파일>` | PC | (2026-12-24 더함) 10초마다 PC의 CPU 전체 %와 MATLAB 프로세스 수를 적음(`lan_driver.sh`가 부름) |
 
 D3(서버에 밀린 양을 시간별로)은 도구가 아니라 흉내 서버의 옵션이다: `fw_board.py --backlog-log 1`(`sw/shared/sdrp/README.md`). 이 세 가지는 2026-12-07에 더했고, 위의 "`run-073`에서 쓴 그대로"에 들지 않는다.
@@ -54,6 +55,21 @@ D3(서버에 밀린 양을 시간별로)은 도구가 아니라 흉내 서버의
    - 유선이면 그 앞에 `ip route get <PC 주소>`가 `eth0`을 가리키는지 봅니다(`header.sh`가 `net.txt`에 남깁니다).
    - 실행 이름은 `run-073`에서 `u1-rx-N`, `u2-<fs>-gui-N`이었습니다. `seq_u2.sh`는 이름을 `u2-…`로 붙이므로 유선 결과는 폴더(실행 번호)로 구분합니다.
 5. 결과를 PC로 가져와(`scp -r`) `python jstats2.py output/run-NNN/jetson`으로 표를 냅니다. `output/run-NNN/commit.txt`에 커밋을 남깁니다.
+
+Jetson Orin Nano Super로 10분 실행만 잴 때(2027-01-02에 이렇게 씀, 결과 `output/run-153`):
+
+1. Orin의 결과 폴더 `~/jetson-study/output/run-NNN/`에 `orin/`의 세 파일과 `procmon.py`, `recvq.sh`를 옮깁니다. 묶음과 저장소 사본은 필요 없습니다. PC에는 `output/run-NNN/pc/` 폴더를 만들어 둡니다(드라이버가 만들지 않습니다).
+2. 재기 전에 `/jetson-preflight`를 하고, VNC 뷰어 창의 크기를 정해 둡니다. Orin의 화면 크기는 뷰어 창을 따라 바뀌고, 창이 커지면 표시기 CPU와 늦은 정도가 오릅니다(2027-01-02에 약 3 ms). 재는 동안 바꾸지 말고 `DISPLAY=:1 xdpyinfo | grep dimensions`를 앞뒤로 적습니다. Xvnc에서는 `xset q`가 화면이 켜졌는지를 알려 주지 않아 `screensaver-*.txt`에는 설정값만 남습니다.
+3. PC의 저장소 최상위에서(`J`는 SSH 대상 이름. 값은 적지 않음):
+
+   ```bash
+   export HOST=192.168.55.100 J=<젯슨> RUN=run-NNN VOPT="--fs 2560000 --bw 2000000 --fc 2437000000 --graphs spectrum,waterfall"
+   D=docs/aidlc/intents/261205-board-rx/construction/jetson-lan/tools/lan_driver.sh
+   L3_SECS=60 L3_RUNS="warm:gui" bash $D l3                                  # 준비 실행 60초
+   L3_RUNS="l3-1:gui l3-2:gui l3-3:gui" bash $D header l3 fetch              # 10분 세 번(약 35분)
+   ```
+
+4. `python lan_stats.py output/run-NNN`(이름이 `l3`로 시작하는 실행을 모두 봄)과 `python dstats.py output/run-NNN l3-1 l3-2 l3-3`으로 표를 냅니다.
 
 ## 알아 둘 것
 

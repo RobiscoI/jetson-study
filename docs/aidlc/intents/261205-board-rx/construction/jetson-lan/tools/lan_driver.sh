@@ -8,13 +8,15 @@
 #   l2n     밀리거나 끊긴 단계만 창 없이 60초 1번(L2N_FS=샘플률, 기본 10000000). l2 결과를 보고 부른다
 #   l3      10분 창 3번(L3, D4. 질문 Q1 B의 "세 번 이상")과 창 없이 1번(D5). D1–D3을 함께 씀    fetch  결과 가져오기
 #           L3_RUNS="이름:gui|nogui …"로 실행 목록을 바꿀 수 있다(기본 "l3-1:gui l3-2:gui l3-3:gui l3n:nogui").
+#           L3_SECS=<초>로 길이(기본 600)를, VOPT="<표시기 옵션>"으로 표시기 옵션을 바꿀 수 있다(2027-01-02에 더함. 준비 실행과 Orin 측정에 씀).
+#   Jetson Orin Nano Super면 젯슨 쪽 env.sh, header.sh, measure.sh를 tools/orin/의 것으로 옮기고 header, l3, fetch만 쓴다.
 #   l1은 시작 전에 젯슨 화면 보호기를 깨운다(2026-12-24 밤 첫 유선 측정 뒤에 더함. 그 측정의 L1은 깨우지 않고 쟀다).
 # 명령(SSH)은 USB 네트워크로, IQ는 유선(HOST)으로 간다.
 set -u
 HOST=${HOST:?HOST에 젯슨이 접속할 PC의 주소를 준다}; J=${J:-jetson}; RUN=${RUN:-run-101}; JR=jetson-study/output/$RUN
 R=output/$RUN; P=$R/pc; HERE=$(dirname "$0")
 TOOLS=docs/aidlc/intents/261205-board-rx/construction/jetson-lan/tools
-VOPT="--fs 2560000 --bw 2000000 --graphs spectrum,waterfall"
+VOPT=${VOPT:---fs 2560000 --bw 2000000 --graphs spectrum,waterfall}; L3_SECS=${L3_SECS:-600}
 SSH="ssh -o BatchMode=yes -o ServerAliveInterval=30"
 log() { echo "$(date -Is) $*" | tee -a "$P/driver.log"; }
 FW=
@@ -27,9 +29,9 @@ long_run() {  # 이름, gui|nogui
     local name=$1 mode=$2 t0 CP
     log "== $name 시작"
     server "$name" --once --backlog-log 1
-    python "$TOOLS/clock_pair.py" --target $J --duration 640 --every 60 > "$P/$name-clock.txt" 2>&1 & CP=$!
+    python "$TOOLS/clock_pair.py" --target $J --duration $((L3_SECS + 40)) --every 60 > "$P/$name-clock.txt" 2>&1 & CP=$!
     sleep 8; t0=$(date +%s)
-    jet "timedatectl > $name-timedatectl-before.txt 2>&1; nohup bash recvq.sh 615 $HOST > $name-recvq.tsv 2>&1 < /dev/null & bash measure.sh $name 600 $mode $HOST $VOPT"
+    jet "timedatectl > $name-timedatectl-before.txt 2>&1; nohup bash recvq.sh $((L3_SECS + 15)) $HOST > $name-recvq.tsv 2>&1 < /dev/null & bash measure.sh $name $L3_SECS $mode $HOST $VOPT"
     $SSH $J "cd $JR && timedatectl > $name-timedatectl-after.txt 2>&1; journalctl -u systemd-timesyncd --since \"\$(date -d @$((t0-60)) '+%F %T')\" --no-pager > $name-timesyncd.txt 2>&1" 2>/dev/null
     wait $CP; log "$name clock_pair exit $?"; wait $FW; log "$name fw_board exit $?"; sleep 10
 }

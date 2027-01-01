@@ -88,7 +88,7 @@ New-NetFirewallRule -DisplayName "SDRP 5000 (Jetson LAN)" -Direction Inbound -Ac
 ### 바꿀 파일
 
 - [x] `docs/board-hookup.md` (새 문서, FR-09. 초안. "보드 없이 해 보기"의 유선 결과는 "나"에서 채움 → 2026-12-24에 채움)
-- [x] `docs/aidlc/intents/261205-board-rx/construction/jetson-lan/measurements.md` ("가"는 2026-12-07–08, "나"의 결과는 2026-12-24에 더함. NFR-01 USB 쪽 밀림 판정은 작업용 PC 재측정 전이라 보류)
+- [x] `docs/aidlc/intents/261205-board-rx/construction/jetson-lan/measurements.md` ("가"는 2026-12-07–08, "나"의 결과는 2026-12-24에 더함. NFR-01 USB 쪽 밀림 판정은 2027-01-02에 작업용 PC와 Jetson Orin Nano Super로 다시 재어 함)
 - [x] `docs/environment.md`: 젯슨 유선 설정, PC 방화벽 규칙, 화면 보호기와 화면 합성 프로그램의 CPU 사용(다른 작업의 변경이 커밋된 뒤에 고친다 → 2026-12-24에 적음)
 - 고치지 않는 것: `sw/` 아래의 코드.
 
@@ -156,3 +156,29 @@ New-NetFirewallRule -DisplayName "SDRP 5000 (Jetson LAN)" -Direction Inbound -Ac
 - D1–D6의 구성과 횟수(약 90분).
 - `fw_board.py`에 `--backlog-log`를 더하는 것(이 단위에서 처음으로 `sw/` 아래 코드를 고침). 더하지 않으면 D3을 빼고 D1, D2, D4–D6만 한다.
 - USB 쪽을 RTX 노트북에서 다시 재는 것.
+
+## 작업용 PC의 USB 10분 재측정을 Jetson Orin Nano Super로 (2027-01-02 더함)
+
+질문 Q1 B는 "작업용 PC에서 D1–D3을 켜고 세 번 이상 다시 잴 때까지 USB 쪽 밀림은 보류"다. 그때의 젯슨은 Jetson Nano 2GB였고 지금 그 장비가 없다. 2027-01-02 01:00 무렵 사용자가 **Jetson Orin Nano Super로 재고 그 값으로만 판정**하기로 정했다("응". 물은 글은 `audit.md`). Jetson Nano 2GB 쪽은 보류로 남기고 사용자가 요청할 때 잰다. 이 측정의 값은 Jetson Nano 2GB의 결과가 아니다.
+
+아래는 재기 전에 적었다(2027-01-02T01:06+09:00).
+
+| 항목 | 정한 것 |
+| --- | --- |
+| 보내는 쪽 | 작업용 PC. `fw_board.py --bind 192.168.55.100 --port 5000 --once --backlog-log 1`(D3) |
+| 받는 쪽 | Jetson Orin Nano Super. 적용한 판 `08ba94d30276`의 표시기(작업 261203의 `operation/deployment.md`), 시스템에 설치한 PyQt5와 pyqtgraph, 화면은 VNC `:1` |
+| 표시기 옵션 | `--preset board --host 192.168.55.100 --start --fs 2560000 --bw 2000000 --fc 2437000000 --graphs spectrum,waterfall`. 앞 측정(묶음의 `iq-viewer <주소>`)과 같은 조건이고 중심 주파수만 다르다(흉내 서버의 신호는 중심 주파수와 상관없이 같다) |
+| 길 | USB 네트워크. 시계 읽기(D1)와 명령(SSH)도 같은 길 |
+| 횟수 | 준비 실행 60초 한 번(판정과 통계에서 뺌), 600초 세 번. 사이는 약 50초 |
+| 함께 적는 것 | D1(60초마다), D2와 D3(1초마다), 메모리, 스왑, CPU, 온도, PC 부하(10초마다) |
+| 도구 | `tools/lan_driver.sh`(`l3` 단계), `tools/orin/`의 `env.sh`, `header.sh`, `measure.sh`, `tools/`의 `clock_pair.py`, `recvq.sh`, `procmon.py`, `pcmon.ps1`. 표는 `lan_stats.py`, `dstats.py` |
+
+판정(Q1 B 그대로. 세 번 모두 기준 안이어야 통과):
+
+1. 끊김 0: 손실, 순서 오류, 미확인 구간, 형식 오류, 연결 오류가 모두 0이고 접속 1회.
+2. 1초 상태 줄 "늦음 최대"의 분별 중앙값에서 그 시각의 시계 차이(D1)를 줄마다 뺀 뒤, 마지막 분 − 첫 분이 20 ms 이하. 기록 전체의 시계 변화를 한 번에 빼는 앞의 셈도 함께 적고, 두 셈의 판정이 다르면 통과로 적지 않는다.
+3. 서버에 밀린 양(D3)의 분별 최댓값이 매 분 늘지 않고 64 MiB 이하.
+
+한 번이라도 끊기거나 기준을 넘으면 그 회차를 그대로 적고 남은 회차를 이어서 잰다. 다시 잴지는 사용자에게 묻는다.
+
+2027-01-02T01:51+09:00에 더함(세 번을 잰 뒤, 넷째를 재기 전): 세 번 모두 위의 기준 안이었다. 그런데 첫 번째 실행 도중(Orin 시각 01:25:57)에 VNC 화면이 1134x683에서 1536x793으로 커져 표시기 창도 커졌다. 창 크기가 첫 번째만 달라 "같은 조건으로 세 번"이 아니므로, 지금 크기(1536x793) 그대로 600초를 한 번 더 잰다(`l3-4`, 같은 명령). 판정은 **네 번 모두** 기준 안이어야 통과로 하고, 앞의 세 번 가운데 어느 것도 빼지 않는다. 화면 크기는 시작 전과 끝난 뒤, 저장한 창 그림, VNC 기록으로 확인한다.

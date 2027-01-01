@@ -6,10 +6,11 @@
 
 - L1: l1-rx-0..5의 RXRATE 줄(첫 번을 뺀 5번의 중앙값과 범위).
 - L2: u2-<샘플률>-gui-0..3(첫 번을 뺀 3번의 중앙값과 범위), 서버 기록의 밀린 양.
-- L3: 10분 실행의 자원 값과, 1초 상태 줄의 "늦음 최대"에서 그 시각의 시계 차이
+- L3: 이름이 l3로 시작하는 10분 실행 모두(이름 순서)의 자원 값과, 1초 상태 줄의 "늦음 최대"에서 그 시각의 시계 차이
   (젯슨 monotonic - PC perf_counter, clock_pair.py의 기록(60초 간격, 마지막만 40초)을 곧게 이어 읽음)를 뺀 값의 분별 중앙값.
   창 없는 실행의 상태 줄에는 시각이 없어 시작 시각 + 줄 번호(1초에 한 줄)를 쓴다(근사).
-  상태 줄의 시각은 한국 시간(KST)으로 읽고, 젯슨 벽시계와 PC 벽시계가 같다고 본다(차이 수십 ms. 보정값에는 0.01 ms 아래).
+  상태 줄의 시각은 한국 시간(KST)으로 읽고, 첫 시계 읽기의 "젯슨 time - PC time"을 빼서 PC 벽시계로 바꾼다
+  (2027-01-02에 더함. 그전에는 두 벽시계가 같다고 보았다. Orin은 PC와 몇 초 다를 수 있다).
 - 온도는 tegrastats의 영역 가운데 PMIC(늘 50)를 뺀 최댓값.
 
 jstats2.py, dstats.py의 값은 그대로 두고 여기서 따로 낸다. 표준 라이브러리만 쓴다.
@@ -180,9 +181,8 @@ def interp(xs, ys, x):
 
 
 def l3(run):
-    for name in ("l3-1", "l3-2", "l3-3", "l3n"):
-        if not os.path.isdir(os.path.join(run, "jetson", name)):
-            continue
+    base = os.path.join(run, "jetson")
+    for name in sorted(n for n in os.listdir(base) if n.startswith("l3") and os.path.isdir(os.path.join(base, n))):
         r = one(run, name)
         s = r["s"]
         print("== L3 %s %s ~ %s exit=%s stderr=%dB" % (name, r["started"][11:19], r["finished"][11:19], r["exit"], r["stderr"]))
@@ -202,10 +202,11 @@ def l3(run):
         ys = [1000.0 * c["mono_minus_perf_s"] for c in cl]
         print("  시계(젯슨 monotonic − PC perf_counter) 읽기 %d개, 처음부터의 변화 ms: %s" % (len(cl), [round(y - ys[0], 1) for y in ys]))
         print("  시계(젯슨 time − PC time) 처음부터의 변화 ms: %s" % [round(1000.0 * (c["time_minus_time_s"] - cl[0]["time_minus_time_s"]), 1) for c in cl])
-        print("  첫 상태 줄은 첫 시계 읽기보다 %.1f초 뒤, 마지막 상태 줄은 마지막 시계 읽기보다 %.1f초 앞" % (r["lates"][0][0] - xs[0], xs[-1] - r["lates"][-1][0]))
-        t0 = r["lates"][0][0]
+        lates = [(t - cl[0]["time_minus_time_s"], v) for t, v in r["lates"]]
+        t0 = lates[0][0]
+        print("  첫 상태 줄은 첫 시계 읽기보다 %.1f초 뒤, 마지막 상태 줄은 마지막 시계 읽기보다 %.1f초 앞" % (t0 - xs[0], xs[-1] - lates[-1][0]))
         raw, cor = {}, {}
-        for t, v in r["lates"]:
+        for t, v in lates:
             k = int((t - t0) // 60)
             raw.setdefault(k, []).append(v)
             cor.setdefault(k, []).append(v - (interp(xs, ys, t) - interp(xs, ys, t0)))
