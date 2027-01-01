@@ -1,6 +1,6 @@
 # 보드 적용 (4.1): 표시기를 Jetson Orin Nano Super에 두고 되돌리기
 
-- 상태: **Orin Nano Super에 적용하고 되돌리기까지 확인함(2027-01-01 03:10). 승인됨(사용자, 2027-01-01T07:41+09:00).** 지금 쓰는 판은 `08ba94d30276`이다.
+- 상태: **Orin Nano Super에 적용하고 되돌리기까지 확인함(2027-01-01 03:10). 승인됨(사용자, 2027-01-01T07:41+09:00).** 지금 쓰는 판은 `08ba94d30276`이다. → 2027-01-02부터 쓰는 판은 `83104d66955f`이다(작업 261230-orin-port의 [`deployment.md`](../../261230-orin-port/operation/deployment.md)). 아래는 이 작업에서 적용할 때의 기록 그대로다.
 - 대상: Jetson Orin Nano Super(JetPack 6.2.1, L4T R36.4.4). 사용자가 2026-12-30에 4. 운영을 이 장비 기준으로 하기로 정했다. Jetson Nano 2GB는 사용자가 다시 요청할 때 따로 확인한다(**Nano 미확인**).
 - 정한 것(사용자, 2026-12-31): [`deployment-questions.md`](deployment-questions.md)의 Q1 A(판마다 폴더), Q2 A(PyQt5·pyqtgraph를 시스템에 설치. 사용자가 실행).
 - `<젯슨>`은 사용자의 SSH 설정에 있는 Orin의 별칭이다. 계정 이름은 적지 않는다.
