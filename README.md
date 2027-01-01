@@ -3,11 +3,13 @@
 PC(Windows, MATLAB)와 Jetson Nano 2GB로 무선 신호처리를 연습하는 개인 학습 프로젝트입니다.
 여기서 먼저 만들어 보고, 팀 SDR 프로젝트에 필요한 부분만 SDR 저장소로 옮깁니다.
 
-## 진행 중인 작업
+## 작업
 
 | 작업 | 내용 | 상태 |
 | --- | --- | --- |
-| [`261203-matlab-sg-jetson`](docs/aidlc/intents/261203-matlab-sg-jetson/aidlc-state.md) | MATLAB으로 만든 가상 SG(가상 보드)가 IQ를 보내고, 젯슨 표시기가 스펙트럼·성상도·히스토그램 등을 그린다 | 설계 중. 코드 없음 |
+| [`261203-matlab-sg-jetson`](docs/aidlc/intents/261203-matlab-sg-jetson/aidlc-state.md) | MATLAB으로 만든 가상 SG(가상 보드)가 IQ를 보내고, 젯슨 표시기가 스펙트럼·성상도·히스토그램 등을 그린다 | 끝남(2027-01-01). 2 MS/s 30분 무손실은 USB 연결이 끊겨 실패로 남김 |
+
+다른 작업의 기록은 [`docs/aidlc/intents/`](docs/aidlc/intents/)에 있습니다.
 
 ## 폴더
 
