@@ -190,7 +190,7 @@ PC(Windows 11 Pro 10.0.26300, AMD Ryzen 7 8845HS), MATLAB 26.2.0.3433840 (R2026b
 | U6 | 정상 UDP 스트림: 출발 주소 (127.0.0.1, 보드 포트), 길이 32 + `pkt` × 채널 × 4, 헤더, `seq` 0부터 빈틈없이, `first_sample` 이어짐, IQ가 `SignalSource`를 직접 부른 값과 같음, TCP로는 ACK만 오고 그 `seq`가 0, 1, 2, …로 이어짐 | FR-05, FR-06 | 같음 |
 | U7 | STOP 뒤 새 포트로 TRANSPORT(UDP), START: 새 스트림의 `seq`가 0부터, 앞 포트에는 ACK(STOP) 뒤 아무것도 오지 않음 | FR-06, FR-08 | 같음 |
 | U8 | TRANSPORT(UDP) 뒤 TRANSPORT(TCP), START: DATA가 TCP로 오고, UDP 소켓이 닫혀 시험이 UDP 보드 포트를 묶을 수 있으며 `udpKeepAlive`가 빔 | FR-01, FR-11 | 같음 |
-| U9 | 건너뛰기: 전송 중 0.6초 동안 `step()`·`pump()`를 부르지 않은 뒤 한 번 부름 | FR-07 | 받은 `first_sample`이 뛴 양 = `udpSkippedSamples`, |0.6 × fs − 뛴 양| ≤ 0.2 × fs + `pkt`, 그 차례에 보낸 수 ≤ 상한 |
+| U9 | 건너뛰기: 전송 중 0.6초 동안 `step()`·`pump()`를 부르지 않은 뒤 한 번 부름 | FR-07 | 받은 `first_sample`이 뛴 양 = `udpSkippedSamples`, \|0.6 × fs − 뛴 양\| ≤ 0.2 × fs + `pkt`, 그 차례에 보낸 수 ≤ 상한 |
 | U10 | 상한: `pump()`를 2초 동안 짧게 부르기(1 MS/s 1채널, 2 MS/s 2채널) | NFR-08, FR-07 | `udpMaxBurst` ≤ 상한, 받은 데이터그램의 `first_sample` 뛴 양의 합 = `udpSkippedSamples`, 받은 수 = `udpDatagrams` |
 | U11 | 정지 순서: STOP 뒤와 `n_blocks` 자동 종료 뒤 0.5초 동안 `step()`·`pump()`를 불러도 데이터그램이 더 오지 않음. 받은 수 = `udpDatagrams`. 자동 종료의 마지막 `seq` = `n_blocks` − 1 | FR-08 (T7) | 같음 |
 | U12 | 전송 중 클라이언트가 TCP를 닫음(FIN과 RST 각각) | FR-09 (T8) | 다음 `step()` 뒤 1초 동안 데이터그램이 오지 않음, UDP 소켓 닫힘 |

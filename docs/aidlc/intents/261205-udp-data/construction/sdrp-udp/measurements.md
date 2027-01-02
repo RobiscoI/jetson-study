@@ -28,7 +28,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 소스 | 커밋 `43e136c` 위의 **커밋하지 않은 변경** 10개 파일(아래 표). 승인 뒤 그대로 커밋했다 |
-| 시험 폴더 | 저장소 밖 임시 폴더. `git archive HEAD`(`43e136c`)를 풀고 아래 10개 파일만 덮어썼다. 작업 폴더에 있는 다른 세션(`sg-scpi`)의 커밋하지 않은 변경은 들어 있지 않다. 덮어쓴 뒤 임시 폴더에서 저장소의 `.git`을 가리켜 HEAD의 인덱스와 비교했다(`git --git-dir=<저장소>/.git --work-tree=. status --short -- sw/ docs/interface.md docs/architecture.md`). 나온 것은 이 10개와 가져온 세 파일뿐이었다. 세 파일은 내용이 HEAD와 같다(임시 폴더 파일의 `sha256sum`이 `git cat-file -p HEAD:<파일> | sha256sum`과 같음, 아래 "가져온 세 파일"). 바뀐 것으로 표시된 까닭은 인덱스가 작업 폴더의 CRLF 파일 크기를 기억하고 있어서로 본다(추정) |
+| 시험 폴더 | 저장소 밖 임시 폴더. `git archive HEAD`(`43e136c`)를 풀고 아래 10개 파일만 덮어썼다. 작업 폴더에 있는 다른 세션(`sg-scpi`)의 커밋하지 않은 변경은 들어 있지 않다. 덮어쓴 뒤 임시 폴더에서 저장소의 `.git`을 가리켜 HEAD의 인덱스와 비교했다(`git --git-dir=<저장소>/.git --work-tree=. status --short -- sw/ docs/interface.md docs/architecture.md`). 나온 것은 이 10개와 가져온 세 파일뿐이었다. 세 파일은 내용이 HEAD와 같다(임시 폴더 파일의 `sha256sum`이 `git cat-file -p HEAD:<파일> \| sha256sum`과 같음, 아래 "가져온 세 파일"). 바뀐 것으로 표시된 까닭은 인덱스가 작업 폴더의 CRLF 파일 크기를 기억하고 있어서로 본다(추정) |
 | PC | Windows 11 Pro (10.0.26300), AMD Ryzen 7 8845HS. Python 3.12.10. MATLAB 26.2.0.3433840 (R2026b) Update 1. PyQt5와 pyqtgraph는 없다(표시기의 창 시험 17개는 건너뜀) |
 | 젯슨 | NVIDIA Jetson Nano 2GB Developer Kit, L4T R32.7.1, 커널 4.9.253-tegra, Python 3.6.9. 전원 모드 MAXN(`nvpmodel -q`, 측정이 끝난 뒤에 두 번 읽어 두 번 모두 MAXN: 20:40:24(대화의 출력에서 옮김)와 20:53:38(`output/run-052/power-mode.txt`). 20:28의 사전 확인은 출력의 첫 줄만 읽어 모드를 놓쳤다. 측정 중(20:29:44–20:30:05, 20:39:05–20:39:28)의 모드는 직접 관측하지 못했고, 그 사이에 모드를 바꾼 일이 없다는 전제다). CPU 0–3 켜짐, 거버너 `schedutil`, 최대 1,479 MHz. PC와는 USB 네트워크로 연결 |
 | 시각 | PC 시계(`date`, +09:00). 젯슨 시계와의 차이는 1초 이내였다(20:28:35–36에 비교, 젯슨 NTP 동기 "yes") |

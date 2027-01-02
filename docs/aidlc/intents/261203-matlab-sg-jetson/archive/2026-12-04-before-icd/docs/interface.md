@@ -8,7 +8,7 @@
 | [IQ 스트림](#iq-스트림) | 송신기(MATLAB SG, 나중에 보드) → 젯슨 표시기 | 설계 승인(2026-12-03). 구현과 시험 전 |
 | [SG 원격 명령](#sg-원격-명령) | 다른 프로그램 → MATLAB SG | 설계 승인(2026-12-03). 명령 목록 미정 |
 
-근거: [`aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md`](aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md)의 ADR-01–ADR-04
+근거: [`aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md`](../inception/decisions.md)의 ADR-01–ADR-04
 
 ## IQ 스트림
 

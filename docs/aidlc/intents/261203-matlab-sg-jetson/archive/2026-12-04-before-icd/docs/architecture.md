@@ -4,7 +4,7 @@
 보드(Zynq+AD9361)의 수신 경로는 아직 설계하지 않았고, 이 문서에는 가상 신호원과 젯슨 표시기만 있습니다.
 
 - 상태: 설계 승인(2026-12-03). 구현과 시험 전이라 아래 구성은 아직 동작을 확인하지 않았습니다.
-- 근거: [`aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md`](aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md)
+- 근거: [`aidlc/intents/261203-matlab-sg-jetson/inception/decisions.md`](../inception/decisions.md)
 - 데이터 형식: [`interface.md`](interface.md)
 
 ## 가상 신호원과 젯슨 표시기

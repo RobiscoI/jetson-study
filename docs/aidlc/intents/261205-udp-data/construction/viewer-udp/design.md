@@ -147,7 +147,7 @@ UDP 소켓에서 `BlockingIOError` 말고 다른 `OSError`가 나면(받기만 �
 | 측정값 "수신 설정" | ` · 전송 TCP`, ` · 전송 UDP (포트 40123)`, ` · 전송 TCP (보드가 UDP를 받지 않음(−38))` |
 | 측정값 "받은 샘플률" | ` · 늦음 최대 3.2 ms` (최근 1초. 값이 있을 때만) |
 | 측정값 "손실·오류" | UDP일 때만 다음 줄에 `UDP: 받음 2,778  잃음 0  늦게 옴·중복 0  SG 건너뜀 0` |
-| 1초 상태 줄 | "접속 N회" 뒤에 ` | 전송 UDP:40123 | 잃은 데이터그램 0 | 늦게 옴·중복 0 | SG 건너뜀 0 | 늦음 최대 3.2 ms` (UDP 칸은 UDP일 때만, 늦음은 값이 있을 때만) |
+| 1초 상태 줄 | "접속 N회" 뒤에 ` \| 전송 UDP:40123 \| 잃은 데이터그램 0 \| 늦게 옴·중복 0 \| SG 건너뜀 0 \| 늦음 최대 3.2 ms` (UDP 칸은 UDP일 때만, 늦음은 값이 있을 때만) |
 | 끝날 때의 요약(`SUMMARY` 한 줄) | `transport_req`, `transport`, `transport_note`, `udp_port`, `udp_rcvbuf_req`, `udp_rcvbuf`, `udp_lost`, `udp_late`, `udp_skipped`, `udp_after_stop`, `udp_last_error`, `late_count`, `late_median_ms`, `late_p95_ms`, `late_max_ms`, `late_below`, `late_above` |
 
 ### UDP 시험 상대 (FR-25)
