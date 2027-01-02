@@ -27,6 +27,7 @@
     units.md
   construction/                     # 3. 구현
     <unit>/design.md                #    작업 단위별 설계와 구현 계획
+    <unit>/tools/                   #    측정과 확인에 쓴 스크립트 (있을 때)
     build-and-test.md
   operation/                        # 4. 운영
     deployment.md

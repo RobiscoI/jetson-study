@@ -20,6 +20,9 @@ __pycache__/
 .venv/
 venv/
 
+# Vitis(XSCT)가 실행한 자리에 만드는 임시 폴더
+.Xil/
+
 # MATLAB
 *.asv
 *.mex*
